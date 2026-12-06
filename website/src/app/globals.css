@@ -1,0 +1,187 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import '../styles/offloop-tokens.css';
+
+/*
+ * The Telic site runs on Offloop's design tokens (src/styles/offloop-tokens.css):
+ * monochrome ink on white, neutrals tinted towards hue 258, no accent hue.
+ * Fumadocs reads the same semantic tokens, so docs and landing share one palette.
+ */
+:root {
+  /* DISPLAY_HEADING_CLASS (src/offloop/site-tokens.ts) reads this name. */
+  --font-denton: var(--font-display);
+
+  /* Family names of the packaged fonts imported in layout.tsx. */
+  --font-inter: 'Inter Variable';
+  --font-jetbrains-mono: 'JetBrains Mono Variable';
+  --font-instrument-serif: 'Instrument Serif';
+
+  --color-fd-background: var(--sem-bg-page);
+  --color-fd-foreground: var(--sem-text-strong-950);
+  --color-fd-muted: var(--sem-bg-weak-50);
+  --color-fd-muted-foreground: var(--sem-text-soft-500);
+  --color-fd-popover: var(--sem-bg-popover);
+  --color-fd-popover-foreground: var(--sem-text-strong-950);
+  --color-fd-card: var(--sem-bg-weak-50);
+  --color-fd-card-foreground: var(--sem-text-strong-950);
+  --color-fd-border: var(--sem-stroke-soft-200);
+  --color-fd-primary: var(--sem-text-strong-950);
+  --color-fd-primary-foreground: var(--sem-bg-page);
+  --color-fd-secondary: var(--sem-state-press);
+  --color-fd-secondary-foreground: var(--sem-text-strong-950);
+  --color-fd-accent: var(--sem-state-press);
+  --color-fd-accent-foreground: var(--sem-text-strong-950);
+  --color-fd-ring: var(--sem-stroke-sub-300);
+  --color-fd-success: var(--sem-text-strong-950);
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: var(--sem-bg-weak-50);
+  --color-fd-secondary: var(--sem-state-press);
+  --color-fd-muted-foreground: var(--sem-text-soft-500);
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--sem-bg-page);
+  color: var(--sem-text-strong-950);
+}
+
+/* JetBrains Mono joins `//`, `--` and `-<`; commands and paths must read literally. */
+code,
+pre,
+.font-mono {
+  font-variant-ligatures: none;
+}
+
+::selection {
+  background: var(--text-selection-bg);
+}
+
+/* The display face is one static cut; never synthesize a bold from it. */
+.display-face-cjk {
+  font-weight: 400;
+  font-synthesis: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * Docs. Type follows Offloop's article recipes (src/offloop/article-typography.tsx,
+ * applied in mdx-components.tsx); the rail follows documentation-layout.tsx:
+ * quiet rows that darken and gain weight, with no accent colour.
+ */
+#nd-sidebar {
+  background: var(--sem-bg-page);
+  border-color: transparent;
+}
+
+#nd-sidebar a[data-active] {
+  font-size: var(--text-paragraph-sm);
+  line-height: var(--text-paragraph-sm--line-height);
+  letter-spacing: var(--text-paragraph-sm--letter-spacing);
+  color: var(--sem-text-soft-500);
+  border-radius: var(--sem-radius-8);
+}
+
+#nd-sidebar a[data-active]:hover {
+  color: var(--sem-text-sub-600);
+  background: var(--sem-state-hover);
+}
+
+#nd-sidebar a[data-active='true'] {
+  color: var(--sem-text-strong-950);
+  font-weight: 500;
+  background: var(--sem-state-press);
+}
+
+#nd-toc a[data-active='true'] {
+  color: var(--sem-text-strong-950);
+}
+
+/* `div.prose` is the article body; Fumadocs also puts `prose` on TOC links. */
+div.prose {
+  color: var(--sem-text-sub-600);
+  font-size: var(--text-paragraph-17);
+  line-height: 26px;
+  letter-spacing: var(--text-paragraph-17--letter-spacing);
+}
+
+/* articleTypography.paragraph / .link, for the prose Fumadocs renders itself. */
+div.prose > p {
+  margin-top: 2rem;
+  margin-bottom: 0;
+}
+
+div.prose > :is(h2, h3) + p,
+div.prose > p:first-child {
+  margin-top: 1rem;
+}
+
+div.prose a:not([data-card]) {
+  color: var(--sem-text-strong-950);
+  font-weight: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in oklab, var(--sem-text-strong-950) 35%, transparent);
+  text-underline-offset: 0.18em;
+  transition: text-decoration-color 0.2s var(--ease-entrance);
+}
+
+div.prose a:not([data-card]):hover {
+  text-decoration-color: var(--sem-text-strong-950);
+}
+
+div.prose :is(h2, h3) a {
+  text-decoration-line: none;
+}
+
+div.prose strong {
+  font-weight: 500;
+  color: var(--sem-text-strong-950);
+}
+
+/* Inline code: learn.module.css `.article code`. */
+div.prose :not(pre) > code {
+  background: var(--sem-bg-weak-50);
+  border: 0;
+  border-radius: var(--sem-radius-4);
+  padding: 2px 6px;
+  font-size: 0.88em;
+  font-weight: 400;
+  color: var(--sem-text-strong-950);
+}
+
+/* Code blocks sit in the recessed detail well instead of a stroked card. */
+div.prose figure.shiki {
+  background: var(--sem-detail-well);
+  border: 0;
+  box-shadow: none;
+  border-radius: var(--sem-radius-16);
+  margin-top: 1.25rem;
+}
+
+div.prose table {
+  font-size: var(--text-paragraph-sm);
+  line-height: 1.5rem;
+}
+
+/* Shiki's GitHub themes colour YAML keys and tags green; the site carries no green. */
+[style*='--shiki-light:#22863A'] {
+  --shiki-light: #6f42c1 !important;
+}
+
+[style*='--shiki-dark:#85E89D'] {
+  --shiki-dark: #b392f0 !important;
+}

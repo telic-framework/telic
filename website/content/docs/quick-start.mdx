@@ -1,0 +1,129 @@
+---
+title: Quick start
+description: Build the engine from a source checkout and watch a long evaluation survive a crash and an upgrade.
+---
+
+<Callout title="Source checkout only" type="warn">
+  No release or package carries this code. Every command below runs against a
+  clone of the repository.
+</Callout>
+
+## The scenario
+
+A team is evaluating hundreds of support cases through a model, an agent or a
+rules engine. The run is expensive and may last for hours. Halfway through:
+
+- a worker process crashes;
+- the team ships a better scoring policy;
+- a later policy change is incompatible with the running evaluation.
+
+Without durable, versioned execution the team must repeat finished work, keep
+its own recovery database, or accept results whose meaning changed mid-run.
+Telic keeps the finished work, applies a compatible update only to work that
+has not started, and rejects the incompatible update before it changes the run.
+
+## Run it
+
+You need a Rust toolchain. The bundled evaluator is deterministic, so the tour
+needs no account, model, network service or container. A first debug build
+and run can take several minutes.
+
+```sh
+git clone https://github.com/telic-framework/telic.git
+cd telic
+cargo run -p telic-example-durable-evaluation-campaign -- demo
+```
+
+The tour runs twelve evaluations, stops the worker after three results,
+upgrades the scoring policy, resumes, and then tries an unsafe update:
+
+```text
+Telic: safely upgrade a running evaluation
+
+Scenario        Evaluate 12 support tickets while the scoring policy changes.
+✓ Crash recovery  The worker stopped after 3 results; restart reused all 3.
+✓ Safe upgrade    3 completed results kept the original policy;
+                  9 future results used the update.
+✓ Compatibility   An incompatible scoring update was blocked before it changed work.
+✓ Outcome         12/12 finished without repeating completed evaluations.
+```
+
+It also prints the directory holding the retained state. The
+[campaign guide](/docs/examples/durable-evaluation-campaign) breaks each phase
+into separate commands.
+
+## Lose a response on purpose
+
+The second failure worth seeing is an external action whose answer never
+arrives:
+
+```sh
+cargo run -p telic-example-hello-world -- Ada --unknown-once
+```
+
+The provider applies the action but reports nothing. Instead of sending it
+again, the example asks what happened to the original action and continues once
+that is known. [Hello World](/docs/examples/hello-world) walks through the code.
+
+## Author a Flow
+
+Build the engine, then build the TypeScript SDK from the same checkout:
+
+```sh
+cargo build -p telic-cli
+pnpm --dir sdk/typescript install --frozen-lockfile
+pnpm --dir sdk/typescript run build
+```
+
+Save this as `quickstart.mjs` in the repository root and run it with
+`node quickstart.mjs`:
+
+```js
+import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
+
+const candidate = new FlowBuilder("hello", {}, {})
+  .component(
+    "example.echo",
+    {},
+    {},
+    "telic.component-output/1",
+    { capability: "echo" },
+  )
+  .call("call.echo", "example.echo", { kind: "input" }, "message")
+  .finish({ kind: "binding", name: "message" });
+
+const plan = await new CliEngine("./target/debug/telic").seal(candidate);
+console.log(plan.plan_id);
+```
+
+It prints the identity of the sealed Plan:
+
+```text
+sha256:31efaad3ac3092551bb60c4dca96f1621e58ccd7365f07821aa21584d8679481
+```
+
+The same Flow written with the Python, Rust or Go SDK seals to the same
+identity, because every SDK sends its candidate to the same engine and none of
+them computes identities itself.
+
+## Declare it instead
+
+A Flow can also be declared in a `telic.yaml` manifest and run with
+`telic apply`. This example publishes a change only after an independent check
+is satisfied:
+
+```sh
+./target/debug/telic apply examples/oracle-verification/telic.yaml
+```
+
+The command prints a JSON report with the outcome, the number of attempts it
+took and the Plan it ran. See
+[Culmination and telic.yaml](/docs/culmination-and-manifest).
+
+## Next
+
+- [Conformance and status](/docs/conformance) lists what each part of the tree
+  claims today.
+- [Architecture](/docs/architecture) explains the kernel, the plugins and the
+  storage interfaces.
+- [Semantic specification](/docs/specification) is the normative reference.

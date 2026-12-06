@@ -21,6 +21,7 @@ suites = [
   "rust-oracle-plugin",
   "package-typescript",
   "package-rust",
+  "website",
   "mlir",
   "rust-coverage",
   "rust-coverage-plugins",
@@ -225,6 +226,12 @@ lane = "package-typescript"
 tools = ["node"]
 commands = [["./scripts/verify-typescript-package.sh"]]
 
+[suites.website]
+description = "Build the documentation website from its frozen lockfile and the repository Markdown it renders."
+lane = "website"
+tools = ["node"]
+commands = [["./scripts/verify-website.sh"]]
+
 [suites.package-rust]
 description = "Build deterministic public Rust archives and compile their normalized registry manifests."
 lane = "rust-package"
@@ -371,6 +378,7 @@ requires = [
   "example",
   "package-typescript",
   "package-rust",
+  "website",
   "release-workflows",
   "rust-store-plugins",
   "rust-directory-plugin",
@@ -664,6 +672,10 @@ suites = ["example"]
 [[routes]]
 patterns = ["scripts/verify-typescript-package.sh"]
 suites = ["package-typescript"]
+
+[[routes]]
+patterns = ["website/**", "scripts/verify-website.sh"]
+suites = ["website"]
 
 [[routes]]
 patterns = ["scripts/verify-rust-static.sh"]

@@ -31,6 +31,7 @@ jobs:
       sdk_rust: ${{ steps.plan.outputs.sdk_rust }}
       sdk_typescript: ${{ steps.plan.outputs.sdk_typescript }}
       version_domain: ${{ steps.plan.outputs.version_domain }}
+      website: ${{ steps.plan.outputs.website }}
       workbench: ${{ steps.plan.outputs.workbench }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,7 +74,8 @@ jobs:
           for lane in (
               "meta", "package-typescript", "protocol", "rust-static",
               "rust-semantic", "rust-durable", "rust-plugins", "rust-package", "sdk-go",
-              "sdk-python", "sdk-rust", "sdk-typescript", "version-domain", "workbench",
+              "sdk-python", "sdk-rust", "sdk-typescript", "website",
+              "version-domain", "workbench",
           ):
               print(f"{lane.replace('-', '_')}={lanes.get(lane, '')}")
           PY
@@ -490,6 +492,33 @@ jobs:
           path: .cache/test-harness/package-typescript.json
           if-no-files-found: warn
 
+  website:
+    name: Verify / website
+    needs: plan
+    if: needs.plan.outputs.website != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26.7.0
+      - name: Install pnpm
+        run: npm install --global pnpm@11.17.0
+      - name: Run selected verification suites
+        run: >-
+          python3 scripts/test_harness.py run
+          ${{ needs.plan.outputs.website }}
+          --keep-going
+          --report .cache/test-harness/website.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: test-harness-website
+          path: .cache/test-harness/website.json
+          if-no-files-found: warn
+
   workbench:
     name: Verify / workbench
     needs: plan
@@ -531,6 +560,7 @@ jobs:
       - sdk-go
       - package-typescript
       - version-domain
+      - website
       - workbench
     runs-on: ubuntu-24.04
     steps:
@@ -560,6 +590,7 @@ jobs:
               "sdk-go": "sdk_go",
               "package-typescript": "package_typescript",
               "version-domain": "version_domain",
+              "website": "website",
               "workbench": "workbench",
           }
           outputs = needs["plan"]["outputs"]

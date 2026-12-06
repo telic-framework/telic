@@ -30,6 +30,30 @@ class ChangeRoutingTests(unittest.TestCase):
             any(command[0] == "cargo" for command in docs["commands"])
         )
 
+    def test_website_change_stays_in_website_lane(self) -> None:
+        manifest = HARNESS.load_manifest()
+        for path in (
+            "website/src/app/page.tsx",
+            "website/pnpm-lock.yaml",
+            "scripts/verify-website.sh",
+        ):
+            suites, _ = HARNESS.select_suites([path], manifest)
+            self.assertEqual(suites, ["website"], path)
+        website = manifest["suites"]["website"]
+        self.assertEqual(website["lane"], "website")
+        self.assertEqual(website["tools"], ["node"])
+        self.assertIn("website", HARNESS.expand_suites(["full"], manifest))
+        suites, _ = HARNESS.select_suites(
+            ["website/src/app/page.tsx", "unrouted/new-surface.txt"], manifest
+        )
+        self.assertEqual(suites, ["full"])
+
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("website: ${{ steps.plan.outputs.website }}", workflow)
+        self.assertIn("  website:\n", workflow)
+        self.assertIn("      - website\n", workflow)
+        self.assertIn('"website": "website"', workflow)
+
     def test_governance_schemas_select_full_registry_evidence(self) -> None:
         for path in (
             "schemas/version-domain-registry.schema.json",

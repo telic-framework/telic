@@ -322,6 +322,10 @@ Routing is a conservative union over every changed path:
   version-domain source-closure lane shared by every plan;
 - one language SDK selects only that language and its package check where
   applicable;
+- a change under `website/` selects only the website build, which installs
+  from the frozen lockfile and compiles the repository Markdown the site
+  renders; a documentation change does not select it, so a full run is the
+  backstop for Markdown the site cannot compile;
 - a shared schema, fixture, Resource, or M3 wire change selects the frozen
   protocol plus all four SDKs;
 - a core/runtime/CLI change selects the Rust workspace, protocol, SDKs, and user

@@ -1,0 +1,89 @@
+---
+title: Overview
+description: What Telic is for, what the current source tree supports, and where to read next.
+---
+
+Telic is a semantic execution fabric for programs that must remain correct
+across suspension, retries, external side effects, worker changes, historical
+replay and live evolution.
+
+<Callout title="Status: unreleased source candidate" type="warn">
+  The repository holds a partial terminal candidate. It is source-implemented
+  and has passed focused test gates, but its final full validation is still
+  pending. There is no release tag, no published package and no deployment.
+  Build Telic from a source checkout; do not expect to find it on a package
+  registry. The [status ladder](/docs/conformance#status-ladder) defines each
+  of these terms.
+</Callout>
+
+## The problem it addresses
+
+A program that runs for hours, calls outside services and gets upgraded while
+it runs can fail in ways an ordinary retry makes worse:
+
+- a worker crashes after doing expensive work, and the work is repeated;
+- a request times out after it was sent, the caller retries, and a payment,
+  message or deployment happens twice;
+- an old worker finishes late and overwrites what its replacement decided;
+- the code changes mid-run and earlier results quietly mean something else.
+
+Telic keeps finished work, treats a lost response as an open question rather
+than a failure, rejects late output from a worker that lost ownership, and
+never lets an upgrade reinterpret history.
+
+## The model
+
+```text
+Flow -> Run -> Result
+
+Inside a Flow:  call | wait | effect | scope
+Outside a Run:  observe | decide | change
+```
+
+| Operation | Use it for |
+| --- | --- |
+| `call` | Repeatable computation. If its response is lost before the result is recorded, it may run again. |
+| `wait` | Suspending for a signal, a timer or typed external input. |
+| `effect` | An identified observation or change in the outside world, with an explicit policy for ambiguity. |
+| `scope` | Grouping decisions, controlling when effects are released, and optionally gating the commit on a check. |
+
+A Flow is authored with the TypeScript, Python, Rust or Go SDK, or declared in a
+`telic.yaml` manifest. Every route produces the same frozen Plan format, and
+one small Rust kernel seals, admits and replays it.
+
+## Where to go next
+
+<Cards>
+  <Card title="Quick start" href="/docs/quick-start">
+    Build the engine and watch a long evaluation survive a crash and an upgrade.
+  </Card>
+  <Card title="Hello World" href="/docs/examples/hello-world">
+    A complete Flow, and a lost response reconciled instead of repeated.
+  </Card>
+  <Card title="Culmination and telic.yaml" href="/docs/culmination-and-manifest">
+    Release changes only after an independent check is satisfied.
+  </Card>
+  <Card title="Conformance and status" href="/docs/conformance">
+    Exactly what is claimed today, and what is not.
+  </Card>
+</Cards>
+
+## About these pages
+
+Apart from this overview and the quick start, every page here is rendered
+directly from Markdown in the
+[repository](https://github.com/telic-framework/telic); the site keeps no
+second copy. The reference pages are written for maintainers as well as users,
+so they use internal vocabulary and profile labels that the guides avoid.
+
+Maintainer material is not published here and stays in the repository: the
+release runbook, the generated version-domain table, the testing guide, store
+migration runbooks and per-profile maintainer notes.
+
+## What Telic does not claim
+
+Telic is not a distributed consensus system, does not provide failover between
+replicas, and is not an isolation boundary for untrusted code. It does not give
+exactly-once behaviour from a provider: a plain `call` can run again when its
+response is lost, which is why anything that must not repeat belongs in an
+`effect`.
