@@ -96,6 +96,22 @@ frozen `telic.ir/1` `SealedPlan`, verifies provider bindings (including
 `independent_binding` disjointness), and executes or submits the Run through
 the standard Engine boundary.
 
+Before executing the Run, `telic apply` enforces the pre-run calibration mutant
+gate whenever `policy.calibration_mutants` is non-empty. When `oracle.calibrate`
+resolves to an external subprocess provider (`command`), the runner invokes
+`telic.plugin/1` `Describe` first—strictly verifying `plugin_version`,
+`implementation_id`, and `oracle.calibrate`'s `implementation_revision`—before
+calling `oracle.calibrate` with `{ seed, cases, max_steps, calibration_mutants }`
+(plus `driver` when `policy.oracle_driver` is configured). The returned
+`{ killed, survived }` report is strictly decoded (`deny_unknown_fields`) and
+checked for exact mutant accounting: no duplicates in
+`policy.calibration_mutants`, `killed`, or `survived`; `killed` and `survived`
+strictly disjoint; and `killed ∪ survived == policy.calibration_mutants`. Any
+manifest or accounting mismatch fails closed with a validation error, and any
+surviving mutant exits with `calibration_failed` (`attempts: 0`) before
+`Scope.body` runs. When `oracle.calibrate` is not bound to a subprocess
+provider, calibration continues using the built-in `telic-oracle` driver.
+
 ## Standard Packages & Reference Examples
 
 Standard packages are ordinary reusable manifests with no special kernel hooks:

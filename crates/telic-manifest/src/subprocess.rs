@@ -63,6 +63,7 @@ impl SubprocessPluginHost {
 }
 
 impl PluginHost for SubprocessPluginHost {
+    #[allow(clippy::too_many_lines)]
     fn invoke(&mut self, request: PluginRequest) -> RuntimeResult<PluginResponse> {
         request.verify()?;
 

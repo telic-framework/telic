@@ -562,6 +562,7 @@ struct BuiltProviders {
     execs: BTreeMap<String, SubprocessProviderSpec>,
 }
 
+#[allow(clippy::too_many_lines)]
 fn build_execution_binding(
     providers: &[ManifestProvider],
     manifest_dir: Option<&Path>,

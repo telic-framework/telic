@@ -57,6 +57,7 @@ impl WorktreeCodingAgentPlugin {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn handle_propose_patch(input: &Value) -> RuntimeResult<Value> {
         let task = input.get("task").unwrap_or(input);
         let repo_root = input

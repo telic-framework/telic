@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use telic_core::{CriterionVerdict, CulminationWitness, Machine};
 use telic_durable::{
@@ -15,12 +16,18 @@ use telic_durable_protocol::{
     clock_observation_id, execution_clock_scope,
 };
 use telic_oracle::{OracleConfig, builtin_driver, check_calibration_mutants};
-use telic_runtime::{EmbeddedRuntime, ExecutionBindingAdmission, ExecutionOutcome};
+use telic_runtime::{
+    EmbeddedRuntime, ExecutionBindingAdmission, ExecutionOutcome, PLUGIN_VERSION, PluginHost,
+    PluginRequest, PluginResponse,
+};
 use telic_store_sqlite::SqliteStore;
 
 use crate::error::{ManifestError, ManifestResult};
-use crate::model::{APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, CompiledManifest};
+use crate::model::{
+    APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, CompiledManifest, SubprocessProviderSpec,
+};
 use crate::providers::{DispatchLedger, build_builtin_router};
+use crate::subprocess::SubprocessPluginHost;
 
 /// Execute a [`CompiledManifest`] with calibration mutant survival gate and `min_reach` checks.
 ///
@@ -140,9 +147,21 @@ pub fn apply_manifest_with_ledger(
     })
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExternalCalibrationReport {
+    killed: Vec<String>,
+    survived: Vec<String>,
+}
+
 fn run_calibration_gate(compiled: &CompiledManifest) -> ManifestResult<(Vec<String>, Vec<String>)> {
     if compiled.policy.calibration_mutants.is_empty() {
         return Ok((Vec::new(), Vec::new()));
+    }
+    if let Some(selected) = compiled.binding.components.get("oracle.calibrate")
+        && let Some(exec_spec) = compiled.provider_execs.get(&selected.provider_id)
+    {
+        return run_external_calibration_gate(compiled, &selected.provider_id, exec_spec);
     }
     let driver_id = compiled
         .policy
@@ -163,6 +182,141 @@ fn run_calibration_gate(compiled: &CompiledManifest) -> ManifestResult<(Vec<Stri
     };
     let report = check_calibration_mutants(driver.as_ref(), &driver.reference_candidate(), &config);
     Ok((report.killed, report.survived))
+}
+
+fn run_external_calibration_gate(
+    compiled: &CompiledManifest,
+    provider_id: &str,
+    exec_spec: &SubprocessProviderSpec,
+) -> ManifestResult<(Vec<String>, Vec<String>)> {
+    let descriptor = compiled
+        .binding
+        .context
+        .providers
+        .iter()
+        .find(|p| p.provider_id == provider_id)
+        .ok_or_else(|| {
+            ManifestError::Validation(format!(
+                "oracle.calibrate provider {provider_id:?} not found in execution binding context"
+            ))
+        })?;
+
+    let mut host = SubprocessPluginHost::new(
+        provider_id.to_owned(),
+        exec_spec.clone(),
+        DispatchLedger::new(),
+    );
+
+    let describe_resp = host.invoke(PluginRequest::Describe)?;
+    let PluginResponse::Manifest { manifest } = describe_resp else {
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} returned non-manifest Describe response: {describe_resp:?}"
+        )));
+    };
+    if manifest.plugin_version != PLUGIN_VERSION {
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} advertised plugin_version {:?}; expected {PLUGIN_VERSION:?}",
+            manifest.plugin_version
+        )));
+    }
+    if manifest.implementation_id != descriptor.implementation.implementation_id {
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} advertised implementation_id {:?}; expected {:?}",
+            manifest.implementation_id, descriptor.implementation.implementation_id
+        )));
+    }
+    let advertised = manifest.components.get("oracle.calibrate").ok_or_else(|| {
+        ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} Describe manifest missing component \"oracle.calibrate\""
+        ))
+    })?;
+    if advertised.implementation_revision != descriptor.implementation.revision {
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} advertised revision {:?} for \"oracle.calibrate\"; expected {:?}",
+            advertised.implementation_revision, descriptor.implementation.revision
+        )));
+    }
+
+    let mut expected = BTreeSet::new();
+    for mutant in &compiled.policy.calibration_mutants {
+        if !expected.insert(mutant.as_str()) {
+            return Err(ManifestError::Validation(format!(
+                "policy.calibration_mutants contains duplicate mutant ID {mutant:?}"
+            )));
+        }
+    }
+
+    let mut input_map = serde_json::Map::new();
+    input_map.insert(
+        "calibration_mutants".to_owned(),
+        json!(compiled.policy.calibration_mutants),
+    );
+    input_map.insert("cases".to_owned(), json!(compiled.policy.cases));
+    if let Some(driver_id) = &compiled.policy.oracle_driver {
+        input_map.insert("driver".to_owned(), json!(driver_id));
+    }
+    input_map.insert("max_steps".to_owned(), json!(compiled.policy.max_steps));
+    input_map.insert("seed".to_owned(), json!(compiled.policy.seed));
+    let input = Value::Object(input_map);
+
+    let call_resp = host.invoke(PluginRequest::Call {
+        component: "oracle.calibrate".to_owned(),
+        input,
+    })?;
+    let PluginResponse::CallResult { value } = call_resp else {
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} returned non-CallResult response: {call_resp:?}"
+        )));
+    };
+
+    let report: ExternalCalibrationReport = serde_json::from_value(value).map_err(|err| {
+        ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} returned malformed calibration report: {err}"
+        ))
+    })?;
+
+    validate_calibration_accounting(provider_id, &expected, &report)?;
+    Ok((report.killed, report.survived))
+}
+
+fn validate_calibration_accounting(
+    provider_id: &str,
+    expected: &BTreeSet<&str>,
+    report: &ExternalCalibrationReport,
+) -> ManifestResult<()> {
+    let mut killed = BTreeSet::new();
+    for mutant in &report.killed {
+        if !killed.insert(mutant.as_str()) {
+            return Err(ManifestError::Validation(format!(
+                "external oracle.calibrate provider {provider_id:?} reported duplicate killed mutant {mutant:?}"
+            )));
+        }
+    }
+
+    let mut survived = BTreeSet::new();
+    for mutant in &report.survived {
+        if !survived.insert(mutant.as_str()) {
+            return Err(ManifestError::Validation(format!(
+                "external oracle.calibrate provider {provider_id:?} reported duplicate survived mutant {mutant:?}"
+            )));
+        }
+        if killed.contains(mutant.as_str()) {
+            return Err(ManifestError::Validation(format!(
+                "external oracle.calibrate provider {provider_id:?} reported mutant {mutant:?} in both killed and survived"
+            )));
+        }
+    }
+
+    let reported: BTreeSet<&str> = killed.union(&survived).copied().collect();
+    if &reported != expected {
+        let missing: Vec<&str> = expected.difference(&reported).copied().collect();
+        let unexpected: Vec<&str> = reported.difference(expected).copied().collect();
+        return Err(ManifestError::Validation(format!(
+            "external oracle.calibrate provider {provider_id:?} mutant accounting mismatch (missing={missing:?}, unexpected={unexpected:?})"
+        )));
+    }
+
+    Ok(())
 }
 
 struct ExecSummary {
