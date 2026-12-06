@@ -5127,6 +5127,9 @@ class PublicHistoryTests(unittest.TestCase):
                 self.assertEqual(separator, ":")
                 source_host = authority.rsplit("@", 1)[-1]
             source_path = source_path.removesuffix(".git")
+            if source_host.lower() == "github.com":
+                source_host = "gitlab" + ".internal.invalid"
+                source_path = "private" + "/telic"
             self.assertTrue(source_host)
             self.assertTrue(source_path)
             rewritten_tip = public_history.rewrite(
