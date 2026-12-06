@@ -1,0 +1,45 @@
+{
+  "occurrence_id": "occurrence:tool:1",
+  "session_id": "session:fixture",
+  "request": {
+    "kind": "tool",
+    "request": {
+      "tool_call_id": "tool:read",
+      "operation": "workspace.read",
+      "input": { "path": "README.md" }
+    }
+  },
+  "request_digest": "b4bde8218bea58f17ffcb3403eed66af78592514fb279df103391af90cabbfcd",
+  "state": "completed",
+  "response": {
+    "kind": "tool",
+    "response": {
+      "tool_call_id": "tool:read",
+      "content": [
+        {
+          "type": "resource_handle",
+          "resource": {
+            "resource_id": "sha256:872417dfc5cea2bd7e6a8e2e51c1c69fac780168519816df62d08a34c1d08661",
+            "resource_version": "telic.resource/1",
+            "shape": "inline",
+            "media_type": "text/plain",
+            "inline": {
+              "encoding": "utf8",
+              "text": "shared cross-run resource"
+            },
+            "integrity": { "kind": "inline" },
+            "annotations": { "purpose": "cross-language-conformance" }
+          }
+        }
+      ],
+      "occurrence_binding": "binding:tool/1"
+    }
+  },
+  "occurrence_binding": {
+    "authority": "standalone",
+    "implementation_id": "test.fixture-host/1",
+    "binding_id": "binding:tool/1"
+  },
+  "failure": null,
+  "recovery_observations": []
+}

@@ -1,0 +1,28 @@
+[package]
+name = "telic-manifest"
+description = "Declarative manifest compiler and apply runner for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[dependencies]
+telic-core.workspace = true
+telic-durable.workspace = true
+telic-durable-protocol.workspace = true
+telic-oracle.workspace = true
+telic-runtime.workspace = true
+telic-store-sqlite.workspace = true
+jsonschema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

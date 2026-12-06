@@ -1,0 +1,89 @@
+manifest_version: "telic.manifest/1"
+name: example.oracle-verification
+imports:
+  - "telic/oracle@1"
+flow:
+  entry: verify_state_machine
+  components:
+    - id: state_machine.propose
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+  effects:
+    - id: state_machine.publish
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+  definitions:
+    - id: verify_state_machine
+      input_schema: { type: object }
+      output_schema: { type: object }
+      body:
+        steps:
+          - id: ledger_convergence
+            op: scope
+            convergence:
+              max_attempts: 4
+              context_bind: attempt_ctx
+            body:
+              steps:
+                - id: propose_ledger
+                  op: call
+                  component: state_machine.propose
+                  input:
+                    kind: object
+                    fields:
+                      attempt_ctx: { kind: binding, name: attempt_ctx }
+                  bind: candidate
+                - id: stage_publish
+                  op: effect
+                  effect: state_machine.publish
+                  occurrence: "ledger-publish"
+                  input: { kind: binding, name: candidate }
+              result: { kind: binding, name: candidate }
+            criterion:
+              independent_binding: true
+              steps:
+                - id: check_oracle_laws
+                  op: call
+                  component: oracle.verify
+                  input: { kind: input }
+                  bind: verdict
+              result: { kind: binding, name: verdict }
+            bind: verified_ledger
+        result: { kind: binding, name: verified_ledger }
+bindings:
+  providers:
+    - provider_id: state-machine-proposer
+      implementation_id: telic.provider.state-machine
+      revision: sm-v1
+      builtin: state_machine
+      components:
+        - state_machine.propose
+      effects:
+        - state_machine.publish
+      can_reconcile: true
+      properties: {}
+policy:
+  mode: embedded
+  oracle_driver: oracle.state_machine
+  seed: 42
+  cases: 32
+  max_steps: 10
+  min_reach:
+    - state.init
+    - state.pending_positive
+    - state.withdraw_rejected
+    - state.committed
+    - state.reset
+  calibration_mutants:
+    - mutant.skip_underflow_guard
+    - mutant.stale_commit_seq
+    - mutant.leak_pending_on_reset

@@ -1,0 +1,678 @@
+schema_version = 2
+required_suites = ["version-domain-source"]
+
+[execution_classes.deterministic]
+description = "Replayable in-process, compiler, packaging, or static evidence with no external service authority."
+suites = [
+  "docs",
+  "formal",
+  "version-domain-source",
+  "harness",
+  "test-world-deterministic",
+  "rust-authenticated-collections",
+  "rust-durable-protocol",
+  "rust-profile-protocol",
+  "rust-core",
+  "rust-workspace",
+  "rust-durable",
+  "rust-virtual",
+  "rust-resource",
+  "rust-manifest",
+  "rust-oracle-plugin",
+  "package-typescript",
+  "package-rust",
+  "mlir",
+  "rust-coverage",
+  "rust-coverage-plugins",
+  "rust-mutation",
+  "rust-mutation-evolution-m4",
+  "rust-mutation-plugins",
+  "rust-agent-mcp-plugin",
+  "release-workflows",
+]
+
+[execution_classes.live_process]
+description = "Credential-free evidence that executes a built child or crosses a real process-death boundary."
+suites = [
+  "test-world-live-process",
+  "rust-evolution",
+  "rust-agent-plugin",
+  "protocol",
+  "sdk-rust",
+  "sdk-typescript",
+  "sdk-python",
+  "sdk-go",
+  "example",
+  "rust-soak",
+  "rust-store-plugins",
+  "rust-directory-plugin",
+  "rust-resource-plugins",
+  "rust-executor-plugin",
+  "rust-activation-http",
+  "rust-activation-timer",
+  "rust-clock-system",
+]
+
+[execution_classes.live_provider]
+description = "Evidence against a real adapter or provider boundary, kept independent from deterministic semantics."
+suites = [
+  "rust-portability",
+  "rust-observability-plugin",
+]
+
+[suites.docs]
+description = "Validate repository-local documentation references."
+lane = "meta"
+tools = []
+commands = [["python3", "scripts/validate_docs.py"]]
+
+[suites.formal]
+description = "Verify inductive SMT-LIB2 safety laws and negative self-calibration via Z3."
+lane = "rust-semantic"
+tools = []
+commands = [["python3", "scripts/verify-formal.py"]]
+
+[suites.version-domain-source]
+description = "Close the exact public source snapshot and version-domain registry for every Required CI plan."
+lane = "version-domain"
+tools = ["uv"]
+commands = [["uv", "run", "--project", "sdk/python", "--frozen", "python", "scripts/version_domains.py", "verify-source-closure"]]
+
+[suites.harness]
+description = "Validate change routing and harness behavior."
+lane = "meta"
+tools = ["uv"]
+commands = [["uv", "run", "--project", "sdk/python", "--frozen", "python", "-m", "unittest", "discover", "-s", "tests/harness", "-p", "test_*.py"]]
+
+[suites.test-world-deterministic]
+description = "Validate owned clocks, seeded traces, fault schedules, observations, and temporary domains."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["cargo", "test", "--package", "telic-test-world", "--test", "deterministic"]]
+
+[suites.test-world-live-process]
+description = "Prove managed child teardown reaches a barrier and reaps a forgotten child."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["cargo", "test", "--package", "telic-test-world", "--test", "live_process"]]
+
+[suites.rust-authenticated-collections]
+description = "Run authenticated map and log proof, paging, and corruption tests."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-authenticated-collections"]]
+
+[suites.rust-durable-protocol]
+description = "Run closed Durable DTO, identity, bound, and wire validation tests."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-durable-protocol"]]
+
+[suites.rust-profile-protocol]
+description = "Run provider-neutral profile DTO, reducer, and persistence-contract tests."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-profile-protocol"]]
+
+[suites.rust-workspace]
+description = "Run formatting, static analysis, and documentation for the Rust workspace."
+lane = "rust-static"
+tools = ["rust"]
+commands = [["./scripts/verify-rust-static.sh"]]
+
+[suites.rust-core]
+description = "Run the small Rust semantic kernel and its property tests."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-core"]]
+
+[suites.rust-durable]
+description = "Run M1 persistence, recovery, and deterministic fault tests."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-durable"]]
+
+[suites.rust-virtual]
+description = "Run Virtual archive providers and public Durable scheduling/archive fault tests."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-virtual"]]
+
+[suites.rust-evolution]
+description = "Run the closed Evolution process-provider wire and admission tests."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-evolution"]]
+
+[suites.rust-resource]
+description = "Run provider-neutral Resource semantics."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-resource"]]
+
+[suites.rust-manifest]
+description = "Run declarative manifest parser, compiler, and apply-runner tests."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-manifest"]]
+
+[suites.rust-oracle-plugin]
+description = "Run the reference Oracle verification runner and shrinking tests."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-oracle"]]
+
+[suites.rust-agent-plugin]
+description = "Run the optional Agent interaction plugin fault suite."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-agent"]]
+
+[suites.rust-directory-plugin]
+description = "Run the atomic directory-store adapter suite."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["./scripts/verify-rust.sh", "telic-directory-store"]]
+
+[suites.protocol]
+description = "Build the engine and validate frozen schemas and semantic rejection."
+lane = "protocol"
+tools = ["rust", "uv"]
+commands = [
+  ["./scripts/verify-protocol.sh"],
+  ["./scripts/verify-rust.sh", "--conformance", "telic-test-adapter"],
+]
+
+[suites.sdk-rust]
+description = "Run the Rust SDK against the freshly built Rust engine."
+lane = "sdk-rust"
+tools = ["rust"]
+commands = [["./scripts/verify-sdk.sh", "rust"]]
+
+[suites.sdk-typescript]
+description = "Run the TypeScript SDK against the freshly built Rust engine."
+lane = "sdk-typescript"
+tools = ["rust", "node"]
+commands = [["./scripts/verify-sdk.sh", "typescript"]]
+
+[suites.sdk-python]
+description = "Run Python SDK E2E and install its wheel in a clean environment."
+lane = "sdk-python"
+tools = ["rust", "uv"]
+commands = [
+  ["./scripts/verify-sdk.sh", "python"],
+  ["./scripts/verify-python-package.sh"],
+]
+
+[suites.sdk-go]
+description = "Run Go SDK E2E and compile a clean external consumer."
+lane = "sdk-go"
+tools = ["rust", "go"]
+commands = [
+  ["./scripts/verify-sdk.sh", "go"],
+  ["./scripts/verify-go-package.sh"],
+]
+
+[suites.example]
+description = "Run Hello World plus durable campaign crash, integrity, lease, and evolution paths."
+lane = "protocol"
+tools = ["rust"]
+commands = [["./scripts/verify-example.sh"]]
+
+[suites.package-typescript]
+description = "Build and dry-pack both public TypeScript package names."
+lane = "package-typescript"
+tools = ["node"]
+commands = [["./scripts/verify-typescript-package.sh"]]
+
+[suites.package-rust]
+description = "Build deterministic public Rust archives and compile their normalized registry manifests."
+lane = "rust-package"
+tools = ["rust"]
+commands = [["./scripts/verify-crates-package.sh"]]
+
+[suites.release-workflows]
+description = "Validate immutable Actions pins, least-privilege publication jobs, and public/private mirror separation."
+lane = "meta"
+tools = ["uv"]
+commands = [
+  ["uv", "run", "--project", "sdk/python", "--frozen", "python", "scripts/verify_release_workflows.py"],
+  ["uv", "run", "--project", "sdk/python", "--frozen", "python", "-m", "unittest", "tests.harness.test_release_security", "tests.harness.test_crates_release"],
+]
+
+[suites.mlir]
+description = "Run the optional MLIR workbench smoke test when the pinned toolchain exists."
+lane = "workbench"
+tools = []
+allow_skip = true
+commands = [["./compiler/mlir/verify.sh"]]
+
+[suites.rust-soak]
+description = "Repeat high-risk Rust properties and deterministic fault sweeps at soak depth."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [["./scripts/verify-soak.sh"]]
+
+[suites.rust-coverage]
+description = "Measure semantic Rust and independent profile-protocol M4 coverage against their non-regression floors."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-analysis.sh", "coverage"]]
+
+[suites.rust-coverage-plugins]
+description = "Measure day-one plugin coverage against its independent non-regression floor."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-analysis.sh", "coverage-plugins"]]
+
+[suites.rust-mutation]
+description = "Prove telic-core tests kill generated semantic mutations."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-analysis.sh", "mutation"]]
+
+[suites.rust-mutation-evolution-m4]
+description = "Prove profile-protocol M4 compatibility, safe-point, relink, edge, rollout, and restart tests kill semantic mutations."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-analysis.sh", "mutation-evolution-m4"]]
+
+[suites.rust-mutation-plugins]
+description = "Prove day-one plugin tests kill critical admission and ambiguity mutations."
+lane = "rust-semantic"
+tools = ["rust"]
+commands = [["./scripts/verify-analysis.sh", "mutation-plugins"]]
+
+[suites.rust-portability]
+description = "Run portable core, durable, and directory-store witnesses."
+lane = "rust-durable"
+tools = ["rust"]
+commands = [
+  ["bash", "./scripts/verify-rust.sh", "telic-core"],
+  ["bash", "./scripts/verify-rust.sh", "telic-durable"],
+  ["bash", "./scripts/verify-rust.sh", "telic-directory-store"],
+]
+
+[suites.rust-store-plugins]
+description = "Run SQLite and directory durable-store adapters."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-store-sqlite", "telic-directory-store"]]
+
+[suites.rust-resource-plugins]
+description = "Run filesystem and Apache object-store Resource adapters."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [
+  ["bash", "./scripts/verify-rust.sh", "telic-resource-fs", "telic-resource-object-store"],
+  ["cargo", "check", "--package", "telic-resource-object-store", "--all-features"],
+]
+
+[suites.rust-activation-http]
+description = "Run HTTP activation semantics and real ingress/selection/activation/acknowledgement process-death witnesses."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-activation-http"]]
+
+[suites.rust-activation-timer]
+description = "Run timer activation semantics and real schedule/selection/activation/acknowledgement process-death witnesses."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-activation-timer"]]
+
+[suites.rust-clock-system]
+description = "Run restart-monotonic clock semantics and real process death on both observation sides."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-clock-system"]]
+
+[suites.rust-executor-plugin]
+description = "Run the hardened process executor adapter."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-executor-process"]]
+
+[suites.rust-observability-plugin]
+description = "Run bounded OpenTelemetry observation and pipeline tests."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-observability-otel"]]
+
+[suites.rust-agent-mcp-plugin]
+description = "Run official RMCP tool mapping and boundary tests."
+lane = "rust-plugins"
+tools = ["rust"]
+commands = [["bash", "./scripts/verify-rust.sh", "telic-agent-mcp"]]
+
+[suites.full]
+description = "Run every required Telic verification family."
+abstract = true
+requires = [
+  "docs",
+  "version-domain-source",
+  "harness",
+  "test-world-deterministic",
+  "test-world-live-process",
+  "rust-authenticated-collections",
+  "rust-durable-protocol",
+  "rust-profile-protocol",
+  "rust-workspace",
+  "rust-core",
+  "rust-durable",
+  "rust-virtual",
+  "rust-evolution",
+  "rust-resource",
+  "rust-agent-plugin",
+  "protocol",
+  "sdk-rust",
+  "sdk-typescript",
+  "sdk-python",
+  "sdk-go",
+  "example",
+  "package-typescript",
+  "package-rust",
+  "release-workflows",
+  "rust-store-plugins",
+  "rust-directory-plugin",
+  "rust-resource-plugins",
+  "rust-activation-http",
+  "rust-activation-timer",
+  "rust-clock-system",
+  "rust-executor-plugin",
+  "rust-observability-plugin",
+  "rust-agent-mcp-plugin",
+  "rust-manifest",
+  "rust-oracle-plugin",
+  "formal",
+  "mlir",
+]
+
+[suites.catalog]
+description = "Run every normal and scheduled verification leaf only when explicitly requested outside ordinary Required CI."
+abstract = true
+requires = [
+  "full",
+  "rust-soak",
+  "rust-coverage",
+  "rust-coverage-plugins",
+  "rust-mutation",
+  "rust-mutation-evolution-m4",
+  "rust-mutation-plugins",
+  "rust-portability",
+]
+
+# Every workspace package owns one or more behavioral leaves. Source changes
+# select the owner plus the complete transitive Cargo reverse-dependency closure
+# through this table; compilation alone is not a behavioral witness.
+[package_suites]
+"telic-authenticated-collections" = ["rust-authenticated-collections"]
+"telic-core" = ["rust-core"]
+"telic-durable-protocol" = ["rust-durable-protocol"]
+"telic-profile-protocol" = ["rust-profile-protocol"]
+"telic-runtime" = ["protocol"]
+"telic-durable" = ["rust-durable"]
+"telic-evolution" = ["rust-evolution"]
+"telic-resource" = ["rust-resource"]
+"telic" = ["sdk-rust"]
+"telic-virtual" = ["rust-virtual"]
+"telic-manifest" = ["rust-manifest"]
+"telic-oracle" = ["rust-oracle-plugin"]
+"telic-cli" = ["protocol"]
+"telic-example-durable-evaluation-campaign" = ["example"]
+"telic-example-hello-world" = ["example"]
+"telic-example-oracle-verification" = ["example"]
+"telic-example-verifiable-coding-agent" = ["example"]
+"telic-example-self-hosting-telic" = ["example"]
+"telic-example-live-worktree-self-hosting" = ["example"]
+"telic-directory-store" = ["rust-directory-plugin"]
+"telic-store-sqlite" = ["rust-store-plugins"]
+"telic-resource-fs" = ["rust-resource-plugins"]
+"telic-resource-object-store" = ["rust-resource-plugins"]
+"telic-activation-http" = ["rust-activation-http"]
+"telic-activation-timer" = ["rust-activation-timer"]
+"telic-clock-system" = ["rust-clock-system"]
+"telic-executor-process" = ["rust-executor-plugin"]
+"telic-observability-otel" = ["rust-observability-plugin"]
+"telic-agent-mcp" = ["rust-agent-mcp-plugin"]
+"telic-agent" = ["rust-agent-plugin"]
+"telic-test-adapter" = ["protocol"]
+"telic-test-world" = ["test-world-deterministic", "test-world-live-process"]
+
+# Ordered path ownership. Matching routes form a conservative union; a path
+# matching no route escalates the complete change to `full`.
+
+[[routes]]
+patterns = ["README.md", "docs/**", "**/AGENTS.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "LICENSE*"]
+suites = ["docs"]
+
+[[routes]]
+patterns = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", "scripts/crates-release.toml", "scripts/crates_release.py", "scripts/verify-crates-package.sh"]
+suites = ["package-rust", "release-workflows"]
+
+[[routes]]
+patterns = ["sdk/typescript/package.json", "sdk/python/pyproject.toml"]
+suites = ["package-rust", "package-typescript", "release-workflows", "harness"]
+
+[[routes]]
+patterns = ["sdk/python/uv.lock"]
+suites = ["sdk-python", "harness", "release-workflows"]
+
+[[routes]]
+patterns = ["scripts/npm_release.py", "scripts/finalize_release.py", "scripts/verify_release_workflows.py", "scripts/verify_github_release_settings.py"]
+suites = ["package-typescript", "release-workflows"]
+
+[[routes]]
+patterns = ["versioning/**", "scripts/release_contracts.py", "scripts/version_domains.py", "tests/harness/test_version_domains.py"]
+suites = ["full"]
+
+[[routes]]
+patterns = ["schemas/version-domain-registry.schema.json", "schemas/release-bom.schema.json"]
+suites = ["full"]
+
+[[routes]]
+patterns = ["crates/telic-core/tests/**"]
+suites = ["rust-core"]
+
+[[routes]]
+patterns = ["crates/telic-authenticated-collections/**"]
+suites = ["rust-authenticated-collections"]
+
+[[routes]]
+patterns = ["crates/telic-durable-protocol/**"]
+suites = ["rust-durable-protocol"]
+
+[[routes]]
+patterns = ["crates/telic-profile-protocol/**"]
+suites = ["rust-profile-protocol"]
+
+[[routes]]
+patterns = ["crates/telic-core/src/**", "crates/telic-core/Cargo.toml", "crates/telic-runtime/**", "crates/telic-cli/**"]
+suites = ["protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go", "example"]
+
+[[routes]]
+patterns = ["crates/telic-durable/tests/**", "crates/telic-durable/src/executor.rs", "crates/telic-durable/src/error.rs", "crates/telic-durable/src/wait_source.rs"]
+suites = ["rust-durable"]
+
+[[routes]]
+patterns = ["crates/telic-durable/src/coordinator.rs", "crates/telic-durable/src/store.rs"]
+suites = ["rust-durable", "rust-directory-plugin", "rust-virtual", "rust-resource", "rust-agent-plugin"]
+
+[[routes]]
+patterns = ["crates/telic-durable/src/model.rs", "crates/telic-durable/src/lib.rs", "crates/telic-durable/Cargo.toml"]
+suites = ["rust-durable", "rust-directory-plugin", "rust-virtual", "rust-resource", "rust-agent-plugin", "protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["crates/telic-virtual/**"]
+suites = ["rust-virtual", "protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["crates/telic-evolution/**"]
+suites = ["rust-evolution"]
+
+[[routes]]
+patterns = ["crates/telic-resource/**"]
+suites = ["rust-resource", "protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["crates/telic-sdk/**"]
+suites = ["sdk-rust", "protocol"]
+
+[[routes]]
+patterns = ["plugins/agent-interaction/**"]
+suites = ["rust-agent-plugin"]
+
+[[routes]]
+patterns = ["plugins/directory-store/**"]
+suites = ["rust-directory-plugin", "rust-durable"]
+
+[[routes]]
+patterns = ["plugins/store-sqlite/**"]
+suites = ["rust-store-plugins", "example"]
+
+[[routes]]
+patterns = ["plugins/resource-fs/**", "plugins/resource-object-store/**"]
+suites = ["rust-resource-plugins"]
+
+[[routes]]
+patterns = ["plugins/activation-http/**"]
+suites = ["rust-activation-http"]
+
+[[routes]]
+patterns = ["plugins/activation-timer/**"]
+suites = ["rust-activation-timer"]
+
+[[routes]]
+patterns = ["plugins/clock-system/**"]
+suites = ["rust-clock-system"]
+
+[[routes]]
+patterns = ["plugins/executor-process/**"]
+suites = ["rust-executor-plugin"]
+
+[[routes]]
+patterns = ["plugins/observability-otel/**"]
+suites = ["rust-observability-plugin"]
+
+[[routes]]
+patterns = ["plugins/agent-mcp/**"]
+suites = ["rust-agent-mcp-plugin"]
+
+[[routes]]
+patterns = ["plugins/test-adapter/**"]
+suites = ["protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["sdk/typescript/**"]
+suites = ["sdk-typescript", "package-typescript"]
+
+[[routes]]
+patterns = ["sdk/python/**"]
+suites = ["sdk-python"]
+
+[[routes]]
+patterns = ["sdk/go/**"]
+suites = ["sdk-go"]
+
+[[routes]]
+patterns = ["schemas/**", "tests/fixtures/**", "scripts/validate_schemas.py"]
+suites = ["protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["tests/fixtures/applied-effect-summary.json"]
+suites = ["rust-durable"]
+
+[[routes]]
+patterns = ["formal/**", "scripts/verify-formal.py"]
+suites = ["formal"]
+
+[[routes]]
+patterns = ["crates/telic-manifest/**", "packages/**"]
+suites = ["rust-manifest", "protocol", "example"]
+
+[[routes]]
+patterns = ["plugins/oracle-runner/**"]
+suites = ["rust-oracle-plugin", "rust-manifest", "example"]
+
+[[routes]]
+patterns = ["examples/**"]
+suites = ["example"]
+
+[[routes]]
+patterns = ["compiler/**"]
+suites = ["mlir"]
+
+[[routes]]
+patterns = ["tests/harness/suites.toml", "scripts/test_harness.py"]
+suites = ["full"]
+
+[[routes]]
+patterns = ["tests/harness/fixtures/retired-virtual-contracts.json"]
+suites = ["protocol", "rust-virtual"]
+
+[[routes]]
+patterns = ["tests/harness/fixtures/agent-workspace-checkpoint.json"]
+suites = ["protocol", "rust-durable"]
+
+[[routes]]
+patterns = ["tests/harness/fixtures/durable-storage-state-root.json"]
+suites = ["protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["tests/harness/**"]
+suites = ["harness", "docs"]
+
+[[routes]]
+patterns = ["scripts/validate_docs.py"]
+suites = ["harness", "docs"]
+
+[[routes]]
+patterns = ["tests/test-world/**"]
+suites = ["test-world-deterministic", "test-world-live-process", "rust-durable", "rust-store-plugins", "rust-agent-plugin"]
+
+[[routes]]
+patterns = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+suites = ["rust-workspace", "protocol", "sdk-rust", "sdk-typescript", "sdk-python", "sdk-go", "example"]
+
+[[routes]]
+patterns = ["sdk/typescript/package.json", "sdk/typescript/pnpm-lock.yaml"]
+suites = ["sdk-typescript", "package-typescript"]
+
+[[routes]]
+patterns = [".gitignore"]
+suites = ["docs"]
+
+[[routes]]
+patterns = ["scripts/verify-soak.sh"]
+suites = ["full"]
+
+[[routes]]
+patterns = ["scripts/verify-analysis.sh"]
+suites = ["full"]
+
+[[routes]]
+patterns = ["scripts/verify-sdk.sh"]
+suites = ["sdk-rust", "sdk-typescript", "sdk-python", "sdk-go"]
+
+[[routes]]
+patterns = ["scripts/verify-protocol.sh"]
+suites = ["protocol"]
+
+[[routes]]
+patterns = ["scripts/verify-example.sh"]
+suites = ["example"]
+
+[[routes]]
+patterns = ["scripts/verify-typescript-package.sh"]
+suites = ["package-typescript"]
+
+[[routes]]
+patterns = ["scripts/verify-rust-static.sh"]
+suites = ["rust-workspace"]
+
+[[routes]]
+patterns = ["scripts/verify.sh", "scripts/verify-rust.sh", ".github/workflows/**"]
+suites = ["full", "release-workflows"]
+
+[[routes]]
+patterns = [".gitlab-ci.yml", ".gitlab/**"]
+suites = ["release-workflows"]

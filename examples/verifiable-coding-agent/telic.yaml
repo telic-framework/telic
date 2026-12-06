@@ -1,0 +1,65 @@
+manifest_version: "telic.manifest/1"
+name: example.verifiable-coding-agent
+imports:
+  - "telic/oracle@1"
+  - "telic/coding-agent@1"
+flow:
+  entry: repair_and_apply_patch
+  components: []
+  effects: []
+  definitions:
+    - id: repair_and_apply_patch
+      input_schema: { type: object }
+      output_schema: { type: object }
+      body:
+        steps:
+          - id: coding_agent_scope
+            op: scope
+            convergence:
+              max_attempts: 3
+              context_bind: attempt_ctx
+            body:
+              steps:
+                - id: propose_patch
+                  op: call
+                  component: coding_agent.propose_patch
+                  input:
+                    kind: object
+                    fields:
+                      attempt_ctx: { kind: binding, name: attempt_ctx }
+                  bind: patch
+                - id: stage_workspace_write
+                  op: effect
+                  effect: workspace.apply_patch
+                  occurrence: "apply-patch-once"
+                  input: { kind: binding, name: patch }
+              result: { kind: binding, name: patch }
+            criterion:
+              independent_binding: true
+              steps:
+                - id: verify_patch_safety
+                  op: call
+                  component: oracle.verify_patch
+                  input: { kind: input }
+                  bind: verdict
+              result: { kind: binding, name: verdict }
+            bind: committed_patch
+        result: { kind: binding, name: committed_patch }
+bindings:
+  providers: []
+policy:
+  mode: embedded
+  oracle_driver: oracle.patch_safety
+  seed: 123
+  cases: 32
+  max_steps: 10
+  min_reach:
+    - patch.loaded
+    - patch.path_checked
+    - patch.oob_probed
+    - patch.in_bounds_probed
+    - patch.sort_probed
+  calibration_mutants:
+    - mutant.bypass_bounds_check
+    - mutant.nondeterministic_tiebreak
+    - mutant.allow_path_escape

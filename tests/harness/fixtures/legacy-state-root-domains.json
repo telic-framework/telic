@@ -1,0 +1,27 @@
+{
+  "legacy_versions": [
+    "telic.application-journal-prefix-replacement-receipt/2",
+    "telic.command-admission/3",
+    "telic.command-archive-segment/2",
+    "telic.coupled-checkpoint-receipt/3",
+    "telic.directory-store/3",
+    "telic.durable-checkpoint/1",
+    "telic.durable-gc-receipt/2",
+    "telic.durable-head/2",
+    "telic.durable-segment/3",
+    "telic.durable-state-root/3",
+    "telic.durable-state-root/4",
+    "telic.durable-state-value/3",
+    "telic.durable-state-value/4",
+    "telic.durable-state/6",
+    "telic.history-compaction/2",
+    "telic.machine-base-anchor/2",
+    "telic.machine-base/3",
+    "telic.machine-delta/3",
+    "telic.machine-prefix/3",
+    "telic.machine-snapshot/8",
+    "telic.run-query-indexes/2",
+    "telic.snapshot/2",
+    "telic.sqlite-store/4"
+  ]
+}

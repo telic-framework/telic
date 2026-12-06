@@ -1,0 +1,72 @@
+{
+  "agent_command_id": "sha256:5970942d9be554a47aaa36a8abb71de07c7caa19fe4fdd5000e873e9d4e6cb9a",
+  "run_id": "run:workspace-checkpoint",
+  "scope_id": "sha256:d487d5cc2535bd0a19d9f2836849ab2777f39212aca6a50a80dcbeaeb55a8801",
+  "occurrence_id": "occurrence:workspace",
+  "phase": "start_abort_dispatch",
+  "source_machine_authority_root": "1111111111111111111111111111111111111111111111111111111111111111",
+  "machine_authority_root": "1111111111111111111111111111111111111111111111111111111111111111",
+  "core_batch_id": null,
+  "core_batch_receipt_id": null,
+  "dispatch_clock": null,
+  "source_continuation_digest": "sha256:fd95d2988c1411613832e685d4fd0598fe704ef39564f2de67710c5062c76294",
+  "continuation": {
+    "continuation_version": "telic.continuation-state/1",
+    "run_id": "run:workspace-checkpoint",
+    "plan_id": "sha256:9f676fd7a0b8719b7d089fffce8a95f4f22c27a4d934b939fb1c3c727bd90ba6",
+    "binding_context": "sha256:24cb834d8ce8b449ee557a6e36fbca977e6c3ea1cd7084384187bf6c528e5a8c",
+    "frames": [
+      {
+        "definition_id": "main",
+        "invocation_id": "sha256:df176a55608f576de547876e8b02428c06deae299b0b8b2641b475fdcdcab940",
+        "invocation_path": [],
+        "scope_id": "scope:root",
+        "input": {
+          "identity_version": "telic.artifact/1",
+          "artifact_id": "sha256:4431c83cdbb15b5e0cd96db5092286373bef9f3623529ef805103410d43bc00a",
+          "kind": "telic.input/1"
+        },
+        "region_path": [],
+        "next_step": 0,
+        "locals": {}
+      },
+      {
+        "definition_id": "main",
+        "invocation_id": "sha256:df176a55608f576de547876e8b02428c06deae299b0b8b2641b475fdcdcab940",
+        "invocation_path": [],
+        "scope_id": "sha256:d487d5cc2535bd0a19d9f2836849ab2777f39212aca6a50a80dcbeaeb55a8801",
+        "input": {
+          "identity_version": "telic.artifact/1",
+          "artifact_id": "sha256:4431c83cdbb15b5e0cd96db5092286373bef9f3623529ef805103410d43bc00a",
+          "kind": "telic.input/1"
+        },
+        "region_path": [
+          0
+        ],
+        "next_step": 0,
+        "locals": {}
+      }
+    ],
+    "state": {
+      "identity_version": "telic.artifact/1",
+      "artifact_id": "sha256:4431c83cdbb15b5e0cd96db5092286373bef9f3623529ef805103410d43bc00a",
+      "kind": "telic.input/1"
+    },
+    "wait_set": [],
+    "scope_stack": [
+      "scope:root",
+      "sha256:d487d5cc2535bd0a19d9f2836849ab2777f39212aca6a50a80dcbeaeb55a8801"
+    ],
+    "epoch": 0,
+    "execution_fence": 0,
+    "execution_claim": null,
+    "status": "ready"
+  },
+  "continuation_digest": "sha256:fd95d2988c1411613832e685d4fd0598fe704ef39564f2de67710c5062c76294",
+  "effect_before": null,
+  "effect_after": null,
+  "outbox_before": null,
+  "outbox_after": null,
+  "lease_before": null,
+  "lease_after": null
+}

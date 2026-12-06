@@ -1,0 +1,24 @@
+[package]
+name = "telic-test-adapter"
+description = "Deterministic external plugin for Telic conformance tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+telic-core.workspace = true
+telic-durable-protocol.workspace = true
+telic-evolution.workspace = true
+telic-runtime.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+telic-executor-process.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

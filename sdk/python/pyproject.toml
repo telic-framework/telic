@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "telic"
+version = "0.1.0"
+description = "Python authoring and engine client SDK for Telic"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT OR Apache-2.0" }
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/telic-framework/telic"
+Repository = "https://github.com/telic-framework/telic.git"
+Issues = "https://github.com/telic-framework/telic/issues"
+
+[dependency-groups]
+dev = ["jsonschema==4.26.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/telic"]

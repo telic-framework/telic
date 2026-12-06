@@ -1,0 +1,88 @@
+manifest_version: "telic.manifest/1"
+name: example.self-hosting-telic
+imports:
+  - "telic/oracle@1"
+flow:
+  entry: maintain_telic_kernel
+  components:
+    - id: telic_maintainer.propose_kernel_change
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+  effects:
+    - id: repo.publish_candidate
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+  definitions:
+    - id: maintain_telic_kernel
+      input_schema: { type: object }
+      output_schema: { type: object }
+      body:
+        steps:
+          - id: kernel_change_scope
+            op: scope
+            convergence:
+              max_attempts: 3
+              context_bind: attempt_ctx
+            body:
+              steps:
+                - id: propose_kernel_patch
+                  op: call
+                  component: telic_maintainer.propose_kernel_change
+                  input:
+                    kind: object
+                    fields:
+                      attempt_ctx: { kind: binding, name: attempt_ctx }
+                  bind: kernel_patch
+                - id: stage_repo_publish
+                  op: effect
+                  effect: repo.publish_candidate
+                  occurrence: "repo-publish-candidate"
+                  input: { kind: binding, name: kernel_patch }
+              result: { kind: binding, name: kernel_patch }
+            criterion:
+              independent_binding: true
+              steps:
+                - id: verify_kernel_refinement
+                  op: call
+                  component: oracle.verify_kernel
+                  input: { kind: input }
+                  bind: verdict
+              result: { kind: binding, name: verdict }
+            bind: published_kernel_change
+        result: { kind: binding, name: published_kernel_change }
+bindings:
+  providers:
+    - provider_id: telic-maintainer
+      implementation_id: telic.provider.self-hosting
+      revision: self-hosting-v1
+      builtin: self_hosting
+      components:
+        - telic_maintainer.propose_kernel_change
+      effects:
+        - repo.publish_candidate
+      can_reconcile: true
+      properties: {}
+policy:
+  mode: embedded
+  oracle_driver: oracle.kernel_refinement
+  seed: 321
+  cases: 32
+  max_steps: 10
+  min_reach:
+    - kernel.candidate_loaded
+    - kernel.smt_checked
+    - kernel.version_domain_checked
+    - kernel.replay_checked
+  calibration_mutants:
+    - mutant.drop_witness_check
+    - mutant.mutate_frozen_domain
+    - mutant.non_deterministic_order

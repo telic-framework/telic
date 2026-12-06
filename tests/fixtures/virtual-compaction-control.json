@@ -1,0 +1,19 @@
+{
+  "control_version": "telic.virtual-compaction-control/1",
+  "command_id": "sha256:ac127ede481f87c5dda07d93757073530f9f6cf80b6d8dd258c20d527ac9c670",
+  "region_id": "region:fixture",
+  "source_causal_cut": [
+    "virtual:fixture:terminal"
+  ],
+  "work_ids": [
+    "work:fixture"
+  ],
+  "occurrence_ids": [
+    "sha256:7ef6e10b0dfa444061dbbfd6bef7eaf6b14ceae318e860bd29c03f140905ecdf"
+  ],
+  "archived_command_ids": [],
+  "archive": {
+    "binding": "binding:archive/fixture@1",
+    "revision": "compactor:fixture/1"
+  }
+}

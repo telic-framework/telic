@@ -1,0 +1,22 @@
+[package]
+name = "telic-runtime"
+description = "Embedded runtime and plugin contracts for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[dependencies]
+telic-authenticated-collections.workspace = true
+telic-core.workspace = true
+jsonschema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

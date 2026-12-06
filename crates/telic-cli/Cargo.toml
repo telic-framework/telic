@@ -1,0 +1,43 @@
+[package]
+name = "telic-cli"
+description = "Protocol-neutral CLI engine for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "telic"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+telic-core.workspace = true
+telic-clock-system.workspace = true
+telic-directory-store.workspace = true
+telic-durable.workspace = true
+telic-durable-protocol.workspace = true
+telic-evolution.workspace = true
+telic-executor-process.workspace = true
+telic-manifest.workspace = true
+telic-oracle.workspace = true
+telic-resource.workspace = true
+telic-runtime.workspace = true
+telic-store-sqlite.workspace = true
+same-file.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+tempfile.workspace = true
+nix.workspace = true
+
+[dev-dependencies]
+telic-authenticated-collections.workspace = true
+
+[lints]
+workspace = true

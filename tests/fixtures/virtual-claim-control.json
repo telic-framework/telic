@@ -1,0 +1,20 @@
+{
+  "control_version": "telic.virtual-claim-control/1",
+  "command_id": "command:claim:fixture",
+  "owner": "worker:fixture",
+  "slot_id": "slot:worker-fixture:0",
+  "execution_binding": {
+    "identity_version": "telic.artifact/1",
+    "artifact_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "kind": "telic.execution-binding/1"
+  },
+  "capabilities": ["cpu", "sandbox"],
+  "clock": {
+    "clock_version": "telic.clock-observation/1",
+    "observation_id": "sha256:3f6791eb4b5bebb5dfadf9e46b732585738aa13300fdec718a8264ec14465a62",
+    "source_id": "clock:fixture",
+    "source_generation": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "scope": "slot:worker-fixture:0"
+  },
+  "lease_ttl": 30
+}

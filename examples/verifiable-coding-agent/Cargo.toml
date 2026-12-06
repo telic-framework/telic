@@ -1,0 +1,22 @@
+[package]
+name = "telic-example-verifiable-coding-agent"
+description = "Verifiable coding agent example for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+telic-core.workspace = true
+telic-durable.workspace = true
+telic-manifest.workspace = true
+telic-oracle.workspace = true
+telic-runtime.workspace = true
+telic-store-sqlite.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "telic-virtual"
+description = "Typed provider adapters for Telic's normalized Virtual-work profile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[dependencies]
+telic-core.workspace = true
+telic-profile-protocol.workspace = true
+telic-resource.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+telic-durable.workspace = true
+telic-durable-protocol.workspace = true
+telic-resource-fs = { path = "../../plugins/resource-fs" }
+telic-runtime.workspace = true
+serde_json.workspace = true
+tempfile = "3.27.0"

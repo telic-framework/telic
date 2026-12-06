@@ -1,0 +1,23 @@
+{
+  "control_version": "telic.virtual-work-control/1",
+  "command_id": "command:virtual:fixture:success",
+  "work_id": "work:fixture",
+  "owner": "worker:fixture",
+  "epoch": 1,
+  "expected_lease_epoch": 1,
+  "clock": {
+    "clock_version": "telic.clock-observation/1",
+    "observation_id": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+    "source_id": "clock:fixture",
+    "source_generation": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "scope": "slot:worker-fixture:0"
+  },
+  "resolution": {
+    "resolution": "succeeded",
+    "result": {
+      "identity_version": "telic.artifact/1",
+      "artifact_id": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+      "kind": "example/result"
+    }
+  }
+}

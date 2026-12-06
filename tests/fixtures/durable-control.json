@@ -1,0 +1,17 @@
+{
+  "type": "takeover_run",
+  "control_version": "telic.durable-control/1",
+  "run_id": "run:cross-language",
+  "expected_fence": 7,
+  "execution": {
+    "owner": "driver:cross-language",
+    "clock": {
+      "clock_version": "telic.clock-observation/1",
+      "observation_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "source_id": "clock:cross-language",
+      "source_generation": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "scope": "sha256:7aa23baf73ce53a540a6f3eddaa0175e6be22d751e5d5090d5d77485f58fa74c"
+    },
+    "ttl": 30
+  }
+}

@@ -1,0 +1,96 @@
+manifest_version: "telic.manifest/1"
+name: example.live-worktree-self-hosting
+imports:
+  - "telic/oracle@1.0"
+  - "telic/coding-agent@1.0.0"
+flow:
+  entry: converge_repo_patch
+  definitions:
+    - id: converge_repo_patch
+      input_schema: { type: object }
+      output_schema: { type: object }
+      body:
+        steps:
+          - id: worktree_patch_scope
+            op: scope
+            convergence:
+              max_attempts: 3
+              context_bind: attempt_ctx
+            body:
+              steps:
+                - id: propose_worktree_patch
+                  op: call
+                  component: coding_agent.propose_patch
+                  input:
+                    kind: object
+                    fields:
+                      task: { kind: input }
+                      attempt_ctx: { kind: binding, name: attempt_ctx }
+                  bind: proposed
+                - id: stage_apply_patch
+                  op: effect
+                  effect: workspace.apply_patch
+                  occurrence: "apply-verified-worktree-patch"
+                  input: { kind: binding, name: proposed }
+              result: { kind: binding, name: proposed }
+            criterion:
+              independent_binding: true
+              steps:
+                - id: run_verify_command
+                  op: call
+                  component: oracle.verify_command
+                  input:
+                    kind: object
+                    fields:
+                      check_id: { kind: literal, value: "repo.verify_sh" }
+                      command: { kind: literal, value: ["sh", "./verify.sh"] }
+                      candidate: { kind: input }
+                  bind: verdict
+              result: { kind: binding, name: verdict }
+            bind: applied_patch
+        result: { kind: binding, name: applied_patch }
+bindings:
+  providers:
+    - provider_id: worktree-agent
+      implementation_id: telic.plugin.worktree-coding-agent
+      revision: worktree-coding-agent-v1
+      command:
+        - telic
+        - plugin-serve
+        - worktree-agent
+        - --implementation-id
+        - telic.plugin.worktree-coding-agent
+        - --revision
+        - worktree-coding-agent-v1
+      timeout_ms: 30000
+      components:
+        - coding_agent.propose_patch
+      effects:
+        - workspace.apply_patch
+      can_reconcile: true
+      properties: {}
+    - provider_id: oracle-runner
+      implementation_id: telic.plugin.oracle-runner
+      revision: oracle-runner-v1
+      command:
+        - telic
+        - plugin-serve
+        - oracle
+        - --implementation-id
+        - telic.plugin.oracle-runner
+        - --revision
+        - oracle-runner-v1
+      timeout_ms: 30000
+      components:
+        - oracle.verify
+        - oracle.verify_patch
+        - oracle.verify_kernel
+        - oracle.verify_command
+        - oracle.calibrate
+      effects: []
+      can_reconcile: false
+      properties: {}
+policy:
+  mode: embedded
+  min_reach:
+    - state.command_gate_passed

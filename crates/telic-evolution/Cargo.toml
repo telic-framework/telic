@@ -1,0 +1,23 @@
+[package]
+name = "telic-evolution"
+description = "Provider-neutral Plan DAG and live evolution for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[dependencies]
+telic-core.workspace = true
+telic-durable-protocol.workspace = true
+telic-profile-protocol.workspace = true
+telic-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

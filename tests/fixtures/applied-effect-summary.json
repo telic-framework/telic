@@ -1,0 +1,12 @@
+{
+  "intent_id": "sha256:5bd80e160ba0f8b5cfaccc93a52194b7438da9dd420cab532e743fa2e95a4df1",
+  "run_id": "run:applied-null",
+  "state": "applied",
+  "execution_availability": "available",
+  "reconciliation": "resolved",
+  "result": {
+    "identity_version": "telic.artifact/1",
+    "artifact_id": "sha256:e5d2be0fc047988619661f9b921ccc48e6c7e8beba8b6d313eb0a0c80b5e79f2",
+    "kind": "telic.effect-result/1"
+  }
+}

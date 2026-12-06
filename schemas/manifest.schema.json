@@ -1,0 +1,282 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telic-framework.org/schemas/manifest.schema.json",
+  "title": "Telic Declarative Manifest, Package, and Apply Report",
+  "oneOf": [
+    { "$ref": "#/$defs/manifest" },
+    { "$ref": "#/$defs/package" },
+    { "$ref": "#/$defs/apply_report" }
+  ],
+  "$defs": {
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest_version", "name", "flow", "bindings", "policy"],
+      "properties": {
+        "manifest_version": { "const": "telic.manifest/1" },
+        "name": { "type": "string", "minLength": 1 },
+        "imports": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
+        "flow": { "$ref": "#/$defs/flow" },
+        "bindings": { "$ref": "#/$defs/bindings" },
+        "policy": { "$ref": "#/$defs/policy" }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package_version", "package_id", "exports"],
+      "properties": {
+        "package_version": { "const": "telic.package/1" },
+        "package_id": { "type": "string", "minLength": 1 },
+        "exports": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "components": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/component_contract" },
+              "default": []
+            },
+            "effects": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/effect_contract" },
+              "default": []
+            },
+            "definitions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/definition" },
+              "default": []
+            },
+            "default_providers": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/provider_binding" },
+              "default": []
+            }
+          }
+        }
+      }
+    },
+    "apply_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "report_version",
+        "plan_id",
+        "run_id",
+        "outcome",
+        "calibration_mutants_killed",
+        "calibration_mutants_survived",
+        "reached_states",
+        "attempts"
+      ],
+      "properties": {
+        "report_version": { "const": "telic.apply-report/1" },
+        "plan_id": { "type": "string", "minLength": 1 },
+        "run_id": { "type": "string", "minLength": 1 },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "calibration_failed",
+            "min_reach_failed",
+            "inconclusive",
+            "failed"
+          ]
+        },
+        "calibration_mutants_killed": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "calibration_mutants_survived": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "reached_states": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "attempts": { "type": "integer", "minimum": 0 },
+        "witness": { "type": ["object", "null"] },
+        "result": {},
+        "error": { "type": ["string", "null"] }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entry", "definitions"],
+      "properties": {
+        "entry": { "type": "string", "minLength": 1 },
+        "components": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/component_contract" },
+          "default": []
+        },
+        "effects": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/effect_contract" },
+          "default": []
+        },
+        "definitions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/definition" }
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        }
+      }
+    },
+    "component_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input_schema", "output_schema", "output_artifact_kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "input_schema": { "type": "object" },
+        "output_schema": { "type": "object" },
+        "output_artifact_kind": { "type": "string", "minLength": 1 },
+        "requirements": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        }
+      }
+    },
+    "effect_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input_schema", "output_schema", "profile"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "input_schema": { "type": "object" },
+        "output_schema": { "type": "object" },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mutation",
+            "dispatch",
+            "reconciliation",
+            "keyed_idempotency",
+            "irreversible"
+          ],
+          "properties": {
+            "mutation": { "enum": ["observational", "mutating"] },
+            "dispatch": { "enum": ["eager", "on_scope_commit", "explicit"] },
+            "reconciliation": {
+              "enum": ["queryable", "externally_attested", "human", "impossible"]
+            },
+            "keyed_idempotency": { "type": "boolean" },
+            "irreversible": { "type": "boolean" }
+          }
+        },
+        "requirements": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        }
+      }
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input_schema", "output_schema", "body"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "input_schema": { "type": "object" },
+        "output_schema": { "type": "object" },
+        "body": { "$ref": "#/$defs/region" }
+      }
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "result"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "result": { "type": "object" }
+      }
+    },
+    "bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/provider_binding" },
+          "default": []
+        }
+      }
+    },
+    "provider_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider_id", "implementation_id", "revision"],
+      "properties": {
+        "provider_id": { "type": "string", "minLength": 1 },
+        "implementation_id": { "type": "string", "minLength": 1 },
+        "revision": { "type": "string", "minLength": 1 },
+        "builtin": { "type": "string" },
+        "command": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "cwd": { "type": "string", "minLength": 1 },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "components": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "effects": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "can_reconcile": { "type": "boolean", "default": true },
+        "properties": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "default": {}
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["embedded", "durable"], "default": "embedded" },
+        "store": { "type": "string" },
+        "oracle_driver": { "type": "string" },
+        "seed": { "type": "integer", "minimum": 0 },
+        "cases": { "type": "integer", "minimum": 1 },
+        "max_steps": { "type": "integer", "minimum": 1 },
+        "min_reach": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "calibration_mutants": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        }
+      }
+    }
+  }
+}

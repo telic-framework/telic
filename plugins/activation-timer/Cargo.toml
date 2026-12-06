@@ -1,0 +1,30 @@
+[package]
+name = "telic-activation-timer"
+description = "Durable logical timer source for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords.workspace = true
+publish.workspace = true
+
+[dependencies]
+telic-core.workspace = true
+telic-durable.workspace = true
+telic-durable-protocol.workspace = true
+telic-clock-system = { path = "../clock-system", version = "0.1.0" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+telic-runtime.workspace = true
+telic-store-sqlite = { path = "../store-sqlite" }
+telic-test-world = { path = "../../tests/test-world" }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

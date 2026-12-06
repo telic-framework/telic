@@ -1,0 +1,31 @@
+{
+  "occurrence_version": "telic.virtual-work-occurrence/1",
+  "occurrence_id": "sha256:7ef6e10b0dfa444061dbbfd6bef7eaf6b14ceae318e860bd29c03f140905ecdf",
+  "work_id": "work:fixture",
+  "region_id": "region:fixture",
+  "run_id": "run:fixture",
+  "owner": "worker:fixture",
+  "epoch": 1,
+  "lease_epoch": 1,
+  "lease_clock": {
+    "clock_version": "telic.clock-observation/1",
+    "observation_id": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+    "source_id": "clock:fixture",
+    "source_generation": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "scope": "slot:worker-fixture:0"
+  },
+  "plan_id": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "execution_binding": {
+    "identity_version": "telic.artifact/1",
+    "artifact_id": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "kind": "telic.execution-binding/1"
+  },
+  "state": "succeeded",
+  "result": {
+    "identity_version": "telic.artifact/1",
+    "artifact_id": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    "kind": "example/result"
+  },
+  "error": null,
+  "next_reason": null
+}

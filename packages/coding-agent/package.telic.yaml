@@ -1,0 +1,32 @@
+package_version: "telic.package/1"
+package_id: "telic/coding-agent@1.0.0"
+exports:
+  components:
+    - id: coding_agent.propose_patch
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+  effects:
+    - id: workspace.apply_patch
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+  definitions: []
+  default_providers:
+    - provider_id: coding-agent
+      implementation_id: telic.provider.coding-agent
+      revision: coding-agent-v1
+      builtin: coding_agent
+      components:
+        - coding_agent.propose_patch
+      effects:
+        - workspace.apply_patch
+      can_reconcile: true
+      properties: {}

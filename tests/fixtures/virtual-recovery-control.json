@@ -1,0 +1,24 @@
+{
+  "control_version": "telic.virtual-recovery-control/1",
+  "command_id": "command:recovery:fixture",
+  "work_id": "work:fixture",
+  "expected_owner": "worker:fixture",
+  "expected_epoch": 1,
+  "expected_lease_epoch": 2,
+  "clock": {
+    "clock_version": "telic.clock-observation/1",
+    "observation_id": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+    "source_id": "clock:fixture",
+    "source_generation": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "scope": "slot:worker-fixture:0"
+  },
+  "resolution": {
+    "resolution": "retry",
+    "error": {
+      "identity_version": "telic.artifact/1",
+      "artifact_id": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "kind": "example/worker-crash"
+    },
+    "next_reason": null
+  }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "telic-example-durable-evaluation-campaign"
+description = "Durable evaluation campaign example for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+telic-core.workspace = true
+telic-clock-system.workspace = true
+telic-durable.workspace = true
+telic-evolution.workspace = true
+telic-executor-process = { path = "../../plugins/executor-process" }
+telic-resource.workspace = true
+telic-resource-fs = { path = "../../plugins/resource-fs" }
+telic-runtime.workspace = true
+telic-store-sqlite = { path = "../../plugins/store-sqlite" }
+telic-virtual.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
+
+[dev-dependencies]
+telic-test-world = { path = "../../tests/test-world" }
+
+[lints]
+workspace = true

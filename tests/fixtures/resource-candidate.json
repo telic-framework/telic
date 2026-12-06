@@ -1,0 +1,15 @@
+{
+  "resource_version": "telic.resource/1",
+  "shape": "inline",
+  "media_type": "text/plain",
+  "inline": {
+    "encoding": "utf8",
+    "text": "shared cross-run resource"
+  },
+  "integrity": {
+    "kind": "inline"
+  },
+  "annotations": {
+    "purpose": "cross-language-conformance"
+  }
+}

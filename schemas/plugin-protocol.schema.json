@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://telic.dev/schemas/plugin-protocol.schema.json",
+  "title": "Telic Process Plugin Protocol telic.plugin/1",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/response" }
+  ],
+  "$defs": {
+    "operationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9._\\-/:]+$"
+    },
+    "manifestToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$"
+    },
+    "publicIdentity": {
+      "type": "string", "minLength": 1, "maxLength": 512,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+    },
+    "contentId": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "effectProviderAttempt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["attempt_version", "attempt_id", "claim_owner", "claim_epoch"],
+      "properties": {
+        "attempt_version": { "const": "telic.effect-provider-attempt/1" },
+        "attempt_id": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "claim_owner": { "$ref": "#/$defs/publicIdentity" },
+        "claim_epoch": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "code": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-z][a-z0-9_]*$" },
+    "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+    "request": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "const": "describe" } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "component", "input"],
+          "properties": { "type": { "const": "call" }, "component": { "$ref": "#/$defs/operationId" }, "input": true }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "operation", "intent_id", "input"],
+          "properties": { "type": { "const": "prepare_effect" }, "operation": { "$ref": "#/$defs/operationId" }, "intent_id": { "$ref": "#/$defs/contentId" }, "input": true }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["type", "operation", "intent_id", "attempt", "input"],
+          "properties": {
+            "type": { "const": "dispatch_effect" },
+            "operation": { "$ref": "#/$defs/operationId" },
+            "intent_id": { "$ref": "#/$defs/contentId" },
+            "attempt": { "$ref": "#/$defs/effectProviderAttempt" },
+            "input": true
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["type", "operation", "intent_id", "attempt", "decision", "resolution_value", "input"],
+          "properties": {
+            "type": { "const": "reconcile_effect" },
+            "operation": { "$ref": "#/$defs/operationId" },
+            "intent_id": { "$ref": "#/$defs/contentId" },
+            "attempt": { "$ref": "#/$defs/effectProviderAttempt" },
+            "decision": { "enum": ["observe", "resolve_applied", "resolve_not_applied"] },
+            "resolution_value": true,
+            "input": true
+          },
+          "allOf": [{
+            "oneOf": [
+              { "properties": { "decision": { "const": "observe" }, "resolution_value": { "type": "null" } } },
+              { "properties": { "decision": { "const": "resolve_not_applied" }, "resolution_value": { "type": "null" } } },
+              { "properties": { "decision": { "const": "resolve_applied" } } }
+            ]
+          }]
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "manifest"],
+          "properties": { "type": { "const": "manifest" }, "manifest": { "$ref": "#/$defs/manifest" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "value"],
+          "properties": { "type": { "const": "call_result" }, "value": true }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "error"],
+          "properties": { "type": { "const": "expected_failure" }, "error": { "$ref": "#/$defs/failure" } }
+        },
+        { "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "const": "prepared" } } },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "attempt", "outcome", "value"],
+          "properties": {
+            "type": { "const": "effect_result" },
+            "attempt": { "$ref": "#/$defs/effectProviderAttempt" },
+            "outcome": { "enum": ["applied", "not_applied", "unknown"] },
+            "value": true
+          },
+          "allOf": [{
+            "oneOf": [
+              { "properties": { "outcome": { "const": "applied" } } },
+              { "properties": { "outcome": { "enum": ["not_applied", "unknown"] }, "value": { "type": "null" } } }
+            ]
+          }]
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "attempt", "resolution", "value"],
+          "properties": {
+            "type": { "const": "reconciliation_result" },
+            "attempt": { "$ref": "#/$defs/effectProviderAttempt" },
+            "resolution": { "enum": ["resolved_applied", "resolved_not_applied", "still_unknown"] },
+            "value": true
+          },
+          "allOf": [{
+            "oneOf": [
+              { "properties": { "resolution": { "const": "resolved_applied" } } },
+              { "properties": { "resolution": { "enum": ["resolved_not_applied", "still_unknown"] }, "value": { "type": "null" } } }
+            ]
+          }]
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["type", "code", "message"],
+          "properties": { "type": { "const": "defect" }, "code": { "$ref": "#/$defs/code" }, "message": { "$ref": "#/$defs/message" } }
+        }
+      ]
+    },
+    "failure": {
+      "type": "object", "additionalProperties": false, "required": ["code", "message"],
+      "properties": { "code": { "$ref": "#/$defs/code" }, "message": { "$ref": "#/$defs/message" } }
+    },
+    "manifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["plugin_version", "implementation_id", "components", "effects"],
+      "properties": {
+        "plugin_version": { "const": "telic.plugin/1" },
+        "implementation_id": { "$ref": "#/$defs/manifestToken" },
+        "components": {
+          "type": "object", "maxProperties": 128, "propertyNames": { "$ref": "#/$defs/operationId" }, "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["implementation_revision"],
+            "properties": { "implementation_revision": { "$ref": "#/$defs/manifestToken" } }
+          }
+        },
+        "effects": {
+          "type": "object", "maxProperties": 128, "propertyNames": { "$ref": "#/$defs/operationId" }, "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["implementation_revision", "can_reconcile"],
+            "properties": { "implementation_revision": { "$ref": "#/$defs/manifestToken" }, "can_reconcile": { "type": "boolean" } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "telic-example-oracle-verification"
+description = "Oracle verification example for Telic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+telic-core.workspace = true
+telic-manifest.workspace = true
+telic-oracle.workspace = true
+telic-runtime.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

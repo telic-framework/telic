@@ -1,0 +1,212 @@
+schema = 1
+
+[[crate]]
+name = "telic-authenticated-collections"
+path = "crates/telic-authenticated-collections"
+dependencies = []
+
+[[crate]]
+name = "telic-core"
+path = "crates/telic-core"
+dependencies = ["telic-authenticated-collections"]
+
+[[crate]]
+name = "telic-runtime"
+path = "crates/telic-runtime"
+dependencies = ["telic-authenticated-collections", "telic-core"]
+
+[[crate]]
+name = "telic-durable-protocol"
+path = "crates/telic-durable-protocol"
+dependencies = ["telic-authenticated-collections", "telic-core"]
+
+[[crate]]
+name = "telic-profile-protocol"
+path = "crates/telic-profile-protocol"
+dependencies = ["telic-authenticated-collections", "telic-core", "telic-durable-protocol", "telic-runtime"]
+
+[[crate]]
+name = "telic-durable"
+path = "crates/telic-durable"
+dependencies = [
+  "telic-authenticated-collections",
+  "telic-core",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-resource"
+path = "crates/telic-resource"
+dependencies = [
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-virtual"
+path = "crates/telic-virtual"
+dependencies = [
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-resource",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-evolution"
+path = "crates/telic-evolution"
+dependencies = [
+  "telic-core",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-clock-system"
+path = "plugins/clock-system"
+dependencies = ["telic-core", "telic-durable", "telic-durable-protocol"]
+
+[[crate]]
+name = "telic-directory-store"
+path = "plugins/directory-store"
+dependencies = [
+  "telic-clock-system",
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-store-sqlite"
+path = "plugins/store-sqlite"
+dependencies = [
+  "telic-clock-system",
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-resource-fs"
+path = "plugins/resource-fs"
+dependencies = ["telic-core", "telic-resource"]
+
+[[crate]]
+name = "telic-resource-object-store"
+path = "plugins/resource-object-store"
+dependencies = [
+  "telic-core",
+  "telic-durable-protocol",
+  "telic-resource",
+  "telic-virtual",
+]
+
+[[crate]]
+name = "telic-activation-http"
+path = "plugins/activation-http"
+dependencies = [
+  "telic-clock-system",
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-activation-timer"
+path = "plugins/activation-timer"
+dependencies = [
+  "telic-clock-system",
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-runtime",
+]
+
+[[crate]]
+name = "telic-executor-process"
+path = "plugins/executor-process"
+dependencies = ["telic-core", "telic-runtime"]
+
+[[crate]]
+name = "telic-observability-otel"
+path = "plugins/observability-otel"
+dependencies = []
+
+[[crate]]
+name = "telic-agent"
+path = "plugins/agent-interaction"
+dependencies = [
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-profile-protocol",
+  "telic-runtime",
+  "telic-store-sqlite",
+]
+
+[[crate]]
+name = "telic-agent-mcp"
+path = "plugins/agent-mcp"
+dependencies = ["telic-agent"]
+
+[[crate]]
+name = "telic-oracle"
+path = "plugins/oracle-runner"
+dependencies = ["telic-core", "telic-runtime"]
+
+[[crate]]
+name = "telic-manifest"
+path = "crates/telic-manifest"
+dependencies = [
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-oracle",
+  "telic-runtime",
+  "telic-store-sqlite",
+]
+
+[[crate]]
+name = "telic"
+path = "crates/telic-sdk"
+dependencies = [
+  "telic-core",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-evolution",
+  "telic-resource",
+  "telic-runtime",
+  "telic-virtual",
+]
+
+[[crate]]
+name = "telic-cli"
+path = "crates/telic-cli"
+dependencies = [
+  "telic-authenticated-collections",
+  "telic-clock-system",
+  "telic-core",
+  "telic-directory-store",
+  "telic-durable",
+  "telic-durable-protocol",
+  "telic-evolution",
+  "telic-executor-process",
+  "telic-manifest",
+  "telic-oracle",
+  "telic-resource",
+  "telic-runtime",
+  "telic-store-sqlite",
+]

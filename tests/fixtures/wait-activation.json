@@ -1,0 +1,16 @@
+{
+  "activation_version": "telic.wait-activation/1",
+  "activation_id": "activation:shared:1",
+  "source": {
+    "kind": "signal",
+    "key": "signal:continue"
+  },
+  "wait_ids": [
+    "sha256:8d55f9d1981f4579ce12d106f25d85307ed27db86a4c106bbe17cb0ea8e9acc5"
+  ],
+  "result": {
+    "identity_version": "telic.artifact/1",
+    "artifact_id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "kind": "telic.wait-result/1"
+  }
+}

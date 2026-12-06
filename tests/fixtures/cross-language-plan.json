@@ -1,0 +1,83 @@
+{
+  "ir_version": "telic.ir/1",
+  "name": "cross_language_echo",
+  "entry": "main",
+  "components": [
+    {
+      "id": "test.echo",
+      "input_schema": {},
+      "output_schema": {},
+      "output_artifact_kind": "telic.component-output/1",
+      "requirements": {}
+    }
+  ],
+  "effects": [
+    {
+      "id": "test.capture",
+      "input_schema": {},
+      "output_schema": {},
+      "profile": {
+        "mutation": "observational",
+        "dispatch": "eager",
+        "reconciliation": "queryable",
+        "keyed_idempotency": true,
+        "irreversible": false
+      },
+      "requirements": {}
+    }
+  ],
+  "definitions": [
+    {
+      "id": "main",
+      "input_schema": {},
+      "output_schema": {},
+      "body": {
+        "steps": [
+          {
+            "id": "invoke.echo-subflow",
+            "op": "invoke",
+            "definition": "echo_subflow",
+            "input": { "kind": "input" },
+            "bind": "echoed"
+          },
+          {
+            "id": "effect.capture",
+            "op": "effect",
+            "effect": "test.capture",
+            "input": { "kind": "binding", "name": "echoed" },
+            "occurrence": "primary",
+            "bind": "observed"
+          },
+          {
+            "id": "scope.finalize",
+            "op": "scope",
+            "body": {
+              "steps": [],
+              "result": { "kind": "literal", "value": null }
+            },
+            "bind": "scope_result"
+          }
+        ],
+        "result": { "kind": "binding", "name": "echoed" }
+      }
+    },
+    {
+      "id": "echo_subflow",
+      "input_schema": {},
+      "output_schema": {},
+      "body": {
+        "steps": [
+          {
+            "id": "call.echo",
+            "op": "call",
+            "component": "test.echo",
+            "input": { "kind": "input" },
+            "bind": "echoed"
+          }
+        ],
+        "result": { "kind": "binding", "name": "echoed" }
+      }
+    }
+  ],
+  "metadata": {}
+}
