@@ -38,7 +38,7 @@ mod tests {
     fn oracle_verification_converges_with_zero_surviving_mutants_and_full_reach() {
         let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("telic.yaml");
         let compiled = compile_manifest(&manifest_path, &[]).expect("manifest compiles");
-        assert_eq!(compiled.imports, vec!["telic/oracle@1"]);
+        assert_eq!(compiled.imports, vec!["telic/oracle@1.0.0"]);
 
         let ledger = DispatchLedger::new();
         let report = apply_manifest_with_ledger(&compiled, &ApplyOptions::default(), &ledger)

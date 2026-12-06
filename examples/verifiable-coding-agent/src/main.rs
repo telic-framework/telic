@@ -47,7 +47,7 @@ mod tests {
         let compiled = compile_manifest(&manifest_path, &[]).expect("manifest compiles");
         assert_eq!(
             compiled.imports,
-            vec!["telic/oracle@1", "telic/coding-agent@1"]
+            vec!["telic/oracle@1.0.0", "telic/coding-agent@1.0.0"]
         );
 
         let ledger = DispatchLedger::new();
