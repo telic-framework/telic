@@ -22,7 +22,16 @@ export const repo = defineDocs({
   meta: { files: [] },
 });
 
-type Node = { type: string; url?: string; depth?: number; children?: Node[] };
+type Node = {
+  type: string;
+  url?: string;
+  depth?: number;
+  lang?: string | null;
+  value?: string;
+  name?: string;
+  attributes?: { type: string; name: string; value: string }[];
+  children?: Node[];
+};
 
 function walk(node: Node, visit: (node: Node) => void) {
   visit(node);
@@ -56,8 +65,24 @@ function remarkRepositoryDoc() {
   };
 }
 
+/** Turn ```mermaid code blocks into the client-rendered <Mermaid> diagram. */
+function remarkMermaid() {
+  return (tree: Node) => {
+    walk(tree, (node) => {
+      if (node.type !== 'code' || node.lang !== 'mermaid') return;
+      const chart = node.value ?? '';
+      node.type = 'mdxJsxFlowElement';
+      node.name = 'Mermaid';
+      node.attributes = [{ type: 'mdxJsxAttribute', name: 'chart', value: chart }];
+      node.children = [];
+      delete node.lang;
+      delete node.value;
+    });
+  };
+}
+
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: (plugins) => [remarkRepositoryDoc, ...plugins],
+    remarkPlugins: (plugins) => [remarkRepositoryDoc, remarkMermaid, ...plugins],
   },
 });

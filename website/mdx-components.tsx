@@ -7,6 +7,7 @@ import type { MDXComponents } from 'mdx/types';
 import type { ComponentProps } from 'react';
 import { articleTypography } from '@/offloop/article-typography';
 import { cn } from '@/offloop/cn';
+import { Mermaid } from '@/components/mermaid';
 
 export function getMDXComponents(components?: MDXComponents): MDXComponents {
   return {
@@ -24,6 +25,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     Tabs,
     Accordion,
     Accordions,
+    Mermaid,
     ...components,
   };
 }
