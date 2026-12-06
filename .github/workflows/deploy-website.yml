@@ -1,8 +1,18 @@
 name: Deploy Website
 
+# The website is built and deployed only here. It is independent of CI lanes,
+# the verification harness, and release workflows: a website failure never
+# blocks them, and they never gate a website deployment.
+
 on:
   push:
     branches: [main]
+    paths:
+      - "website/**"
+      - "docs/**"
+      - "examples/**/README.md"
+      - ".github/workflows/deploy-website.yml"
+  pull_request:
     paths:
       - "website/**"
       - "docs/**"
@@ -15,25 +25,41 @@ permissions:
 
 concurrency:
   group: deploy-website-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
-    name: Deploy / website
+  build:
+    name: Website / build
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-    defaults:
-      run:
-        working-directory: website
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 26.7.0
+          node-version: 24.16.0
+      - name: Install pnpm
+        run: npm install --global pnpm@11.17.0
+      - name: Build
+        run: |
+          pnpm --dir website install --frozen-lockfile
+          pnpm --dir website run build
+
+  deploy:
+    name: Website / deploy
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.16.0
       - name: Install pnpm and Vercel CLI
         run: npm install --global pnpm@11.17.0 vercel@68.6.0
       - name: Pull Vercel production settings
@@ -42,7 +68,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Build
         run: |
-          pnpm install --frozen-lockfile
+          pnpm --dir website install --frozen-lockfile
           vercel build --prod --token="$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

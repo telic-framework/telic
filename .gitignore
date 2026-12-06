@@ -14,3 +14,4 @@ sdk/python/**/__pycache__/
 sdk/python/*.egg-info/
 
 compiler/mlir/build/
+.vercel/
