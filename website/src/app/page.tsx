@@ -83,7 +83,7 @@ const capabilities = [
   {
     title: 'Replaceable plugins',
     body: 'Plans name abstract operations, never a vendor. Stores, timers, HTTP signals, process execution, object storage and telemetry sit behind plugins you can swap.',
-    code: 'telic.plugin/3',
+    code: 'telic.plugin/1',
     href: '/docs/plugins',
     span: 'md:col-span-3',
   },

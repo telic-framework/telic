@@ -154,7 +154,7 @@ export function FlowFrame({ index, animate }: { index: number; animate: boolean 
         </div>
         <div className="px-4 py-3 text-left max-sm:hidden sm:px-6 sm:py-4">
           <dt className="text-paragraph-13 text-text-soft-500">Frozen IR</dt>
-          <dd className="mt-1 font-mono text-[12.5px] text-text-strong-950">telic.ir/3</dd>
+          <dd className="mt-1 font-mono text-[12.5px] text-text-strong-950">telic.ir/1</dd>
         </div>
         <div className="px-4 py-3 text-left max-sm:hidden sm:px-6 sm:py-4">
           <dt className="text-paragraph-13 text-text-soft-500">Sealed by</dt>
