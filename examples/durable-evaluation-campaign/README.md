@@ -13,7 +13,7 @@ MCP-backed Agent, script, sandbox, or remote service.
 ## How the participants collaborate
 
 ```mermaid
-flowchart LR
+flowchart TB
     operator["Operator<br/>starts, resumes, or updates the campaign"]
     suite["Evaluation suite<br/>cases and expected outcomes"]
     campaign["Campaign application<br/>defines the evaluation"]
