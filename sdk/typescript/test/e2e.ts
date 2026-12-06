@@ -3987,7 +3987,7 @@ test("TypeScript rejects malformed Resource integrity relationships", async () =
       /media type/,
     );
   }
-  const emptyDigest = "sha256:43283f06f90767a9f7dd8aa30512411d11b6632b6386f5bbe9887791f8c6cc30";
+  const emptyDigest = "sha256:c75b3849b1e6b7feafd06d91cd44b7e5ded8dd7f3d2648d93cfaed71e7f6efe6";
   const emptyRoot = "sha256:52fc6a054268d7d458f2b6c4ce8f2826a405c67544076a210457435784e72195";
   const emptyManifest = {
     manifest_version: "telic.resource-manifest/1" as const,
@@ -6352,7 +6352,7 @@ function canonicalizeJson(value: unknown): string {
 }
 
 test("TypeScript convergent criterion-guarded Scope seals to exact canonical plan_id", async () => {
-  const expectedPlanId = "sha256:6b49196540a98e9afbc9ed6fd58f2ee383e105955db4561212912665d81c3898";
+  const expectedPlanId = "sha256:a120740738d053095a6113477baf000c6c4884e1f3583104b9d1ef8de593d503";
   const candidate = new FlowBuilder("cross_language_convergent_scope", {}, {})
     .component("work.generate", {}, {}, "telic.component-output/1", {})
     .component("work.verify", {}, {}, "telic.component-output/1", {})

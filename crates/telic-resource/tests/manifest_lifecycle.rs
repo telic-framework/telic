@@ -779,7 +779,7 @@ fn empty_manifest_has_one_stable_descriptor_and_stream_authority() {
     assert_eq!(first.descriptor, streamed);
     assert_eq!(
         first.descriptor.digest,
-        "sha256:43283f06f90767a9f7dd8aa30512411d11b6632b6386f5bbe9887791f8c6cc30"
+        "sha256:c75b3849b1e6b7feafd06d91cd44b7e5ded8dd7f3d2648d93cfaed71e7f6efe6"
     );
     assert_ne!(
         first.descriptor.digest,

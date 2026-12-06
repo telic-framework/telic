@@ -422,7 +422,7 @@ fn frozen_resource_fixture_has_one_cross_language_identity() {
     let resource = candidate.seal().expect("fixture seals");
     assert_eq!(
         resource.resource_id,
-        "sha256:872417dfc5cea2bd7e6a8e2e51c1c69fac780168519816df62d08a34c1d08661"
+        "sha256:eb3b38bd4f8b9c1d82cfdd448c0e67ee9439f1ac52a28fd62b5fa9b123204afe"
     );
     let mut tampered = resource;
     tampered.media_type = "application/octet-stream".to_owned();

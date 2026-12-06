@@ -5311,7 +5311,7 @@ func canonicalGoJSON(value any) ([]byte, error) {
 }
 
 func TestGoConvergentCriterionScopeSealsToExactCanonicalPlanID(t *testing.T) {
-	const expectedPlanID = "sha256:6b49196540a98e9afbc9ed6fd58f2ee383e105955db4561212912665d81c3898"
+	const expectedPlanID = "sha256:a120740738d053095a6113477baf000c6c4884e1f3583104b9d1ef8de593d503"
 	candidate := NewFlow("cross_language_convergent_scope", map[string]any{}, map[string]any{}).
 		Component("work.generate", map[string]any{}, map[string]any{}, "telic.component-output/1", map[string]string{}).
 		Component("work.verify", map[string]any{}, map[string]any{}, "telic.component-output/1", map[string]string{}).

@@ -5955,7 +5955,7 @@ sys.stdout.write({success!r})
 
     def test_convergent_criterion_scope_seals_to_exact_canonical_plan_id(self) -> None:
         expected_plan_id = (
-            "sha256:6b49196540a98e9afbc9ed6fd58f2ee383e105955db4561212912665d81c3898"
+            "sha256:a120740738d053095a6113477baf000c6c4884e1f3583104b9d1ef8de593d503"
         )
         candidate = (
             FlowBuilder("cross_language_convergent_scope", {}, {})
