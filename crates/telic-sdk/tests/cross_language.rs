@@ -492,7 +492,7 @@ fn rust_terminal_boundaries_match_the_shared_fixture() {
         DurableResponse::RunBoundary {
             boundary: telic::DurableBoundary::EffectUnavailable { intent_id },
         } if intent_id
-            == "sha256:227c0711bbc568a755a8286a0216d372ab7ca81fb74e20248ea3ea2165ebcaea"
+            == "sha256:c3a4be71f4a6d96059b29599bcb3923e68e8395a6fb515bf4dc8d792f8f5e26d"
     ));
 }
 

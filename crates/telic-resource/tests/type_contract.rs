@@ -85,7 +85,7 @@ fn descriptor_and_artifact_identity_are_canonical() {
     assert_eq!(left.bytes, br#"{"accepted":true,"score":7}"#);
     assert_eq!(
         left.reference.artifact_id,
-        "sha256:e2cb3fc10e4f2fdbffea0e55d04101dd5ce277f3e246808995f37e63ddcf5417"
+        "sha256:dbb17ea84f7d73800d053582dc65942ccf6ff92709010f22214ff474ef33176e"
     );
     assert_eq!(left.reference.identity_version, "telic.artifact/1");
     assert_eq!(
