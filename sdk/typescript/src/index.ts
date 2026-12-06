@@ -4020,7 +4020,7 @@ function validateInlineResource(value: Record<string, unknown>): void {
 }
 
 const EMPTY_RESOURCE_MANIFEST_ROOT =
-  "sha256:52fc6a054268d7d458f2b6c4ce8f2826a405c67544076a210457435784e72195";
+  "sha256:c76626f65771d0108f5c7e9f9a19cf4ad576df88c07b704ec6fd5955c6898c1e";
 
 function validateResourceManifest(value: unknown): void {
   requireClosedRecord(value, [

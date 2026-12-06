@@ -61,7 +61,7 @@ const maxArtifactBase64Bytes = ((maxArtifactBytes + 2) / 3) * 4
 const ordinaryPluginMessageBytes uint64 = 8 * 1024 * 1024
 const evolutionPluginMessageBytes uint64 = 16 * 1024 * 1024
 const defaultEngineTimeout = 30 * time.Second
-const emptyResourceManifestRoot = "sha256:52fc6a054268d7d458f2b6c4ce8f2826a405c67544076a210457435784e72195"
+const emptyResourceManifestRoot = "sha256:c76626f65771d0108f5c7e9f9a19cf4ad576df88c07b704ec6fd5955c6898c1e"
 
 // EngineIssue is one machine-readable validation or contract issue.
 type EngineIssue struct {

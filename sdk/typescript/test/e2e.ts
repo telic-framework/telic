@@ -3988,7 +3988,7 @@ test("TypeScript rejects malformed Resource integrity relationships", async () =
     );
   }
   const emptyDigest = "sha256:c75b3849b1e6b7feafd06d91cd44b7e5ded8dd7f3d2648d93cfaed71e7f6efe6";
-  const emptyRoot = "sha256:52fc6a054268d7d458f2b6c4ce8f2826a405c67544076a210457435784e72195";
+  const emptyRoot = "sha256:c76626f65771d0108f5c7e9f9a19cf4ad576df88c07b704ec6fd5955c6898c1e";
   const emptyManifest = {
     manifest_version: "telic.resource-manifest/1" as const,
     media_type: "application/vnd.telic.resource-manifest+jsonl" as const,

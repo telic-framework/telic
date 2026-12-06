@@ -1801,8 +1801,8 @@ class EndToEndTest(unittest.TestCase):
         manifest_root = _content_id("2")
         manifest_digest = _manifest_descriptor_id(manifest_root, 10, 1)
         empty_root = (
-            "sha256:52fc6a054268d7d458f2b6c4ce8f2826"
-            "a405c67544076a210457435784e72195"
+            "sha256:c76626f65771d0108f5c7e9f9a19cf4a"
+            "d576df88c07b704ec6fd5955c6898c1e"
         )
         empty_digest = _manifest_descriptor_id(empty_root, 0, 0)
         self.assertNotIn("annotations", ResourceBuilder.text("no annotations"))
