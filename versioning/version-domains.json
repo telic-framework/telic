@@ -4,7 +4,7 @@
     "generation": "source-0.1.0-unreleased-generation-1",
     "workspace_version": "0.1.0",
     "state": "source",
-    "source_snapshot_digest": "sha256:b010567bb2618a6552f503fa10d9cdb8442a6e9d92be7c59e41e90caf9d5454f",
+    "source_snapshot_digest": "sha256:cdd704ba238119286ef1d4b38826b31b4c2210156447ddbae73eeeee096e9ae7",
     "baseline_source_snapshot_digest": "sha256:a0cb9d71636c83d44bc1d1b1aa08e691aa840d80df14f55b424d53499ee04395",
     "predecessor_registry_digest": null,
     "predecessor_source_snapshot_digest": null,
@@ -2697,6 +2697,7 @@
         "scripts/version_domains.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -3335,6 +3336,7 @@
         "schemas/engine-protocol.schema.json",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -3406,6 +3408,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -4475,6 +4478,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -4491,6 +4495,9 @@
       ],
       "readers": [
         "schema-governance",
+        "sdk-go",
+        "sdk-python",
+        "sdk-typescript",
         "telic-core",
         "telic-durable",
         "telic-runtime"
@@ -4516,6 +4523,9 @@
         ],
         "packages": [
           "schema-governance",
+          "sdk-go",
+          "sdk-python",
+          "sdk-typescript",
           "telic",
           "telic-core",
           "telic-durable",
@@ -4536,7 +4546,10 @@
       "schemas": [],
       "literal_locations": [
         "crates/telic-core/src/model.rs",
-        "scripts/validate_schemas.py"
+        "scripts/validate_schemas.py",
+        "sdk/go/enums.go",
+        "sdk/python/src/telic/types.py",
+        "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
     },
@@ -4665,6 +4678,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -4754,6 +4768,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -5221,7 +5236,7 @@
       "literal_locations": [
         "crates/telic-core/src/model.rs",
         "sdk/go/telic.go",
-        "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -5312,7 +5327,7 @@
         "crates/telic-core/src/model.rs",
         "schemas/engine-protocol.schema.json",
         "sdk/go/telic.go",
-        "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -5675,6 +5690,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -6636,6 +6652,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -7012,7 +7029,10 @@
         "schemas/engine-protocol.schema.json",
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
+        "sdk/go/transport.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/typed.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -7265,6 +7285,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -7623,6 +7644,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -7713,6 +7735,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -8125,6 +8148,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -8851,8 +8875,13 @@
         "plugins/oracle-runner/src/drivers.rs",
         "schemas/plan-candidate.schema.json",
         "scripts/validate_schemas.py",
+        "sdk/go/enums.go",
+        "sdk/go/ir.go",
         "sdk/go/telic.go",
+        "sdk/go/typed.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/typed.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -9133,6 +9162,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -11062,6 +11092,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -13365,7 +13396,7 @@
       "literal_locations": [
         "crates/telic-profile-protocol/src/resource.rs",
         "schemas/resource.schema.json",
-        "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -13491,6 +13522,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -14979,6 +15011,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -15397,6 +15430,7 @@
         "schemas/engine-protocol.schema.json",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -16100,6 +16134,7 @@
         "schemas/engine-protocol.schema.json",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -19578,6 +19613,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
@@ -19655,6 +19691,7 @@
         "scripts/validate_schemas.py",
         "sdk/go/telic.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/types.py",
         "sdk/typescript/src/index.ts"
       ],
       "defined_at_source_snapshot_digest": null
