@@ -1,7 +1,9 @@
 # Telic 四语言 SDK 类型架构专项审查报告
 
-**状态**：`proposed`（正式架构审查与演进建议；本次审查**不修改**核心协议、版本域注册表或任何 SDK/引擎 API 行为）。  
-**审查基线**：`main` commit `deb1a970db7fa82d4232816dc1469c5aa28f8f64`（含最新文档体系更新）。  
+**状态**：`proposed`（正式架构审查与演进建议；本次审查**不修改**核心协议、版本域注册表或任何 SDK/引擎 API 行为）。
+
+**审查基线**：`main` commit `deb1a970db7fa82d4232816dc1469c5aa28f8f64`（含最新文档体系更新）。
+
 **审查对象**：Rust SDK（[`crates/telic-sdk`](../crates/telic-sdk/Cargo.toml)）、Go SDK（[`sdk/go`](../sdk/go/go.mod)）、TypeScript SDK（[`sdk/typescript`](../sdk/typescript/package.json)）、Python SDK（[`sdk/python`](../sdk/python/pyproject.toml)）及相关示例（[`examples/hello-world`](../examples/hello-world/src/flow.rs)、[`examples/durable-evaluation-campaign`](../examples/durable-evaluation-campaign/src/evolution.rs)）。
 
 ---
