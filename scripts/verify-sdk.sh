@@ -104,18 +104,23 @@ export TELIC_EXPECTED_RESOURCE_ID
 
 case "$LANGUAGE" in
   rust)
-    cargo test --locked -p telic --lib --test facade --test cross_language
+    cargo test --locked -p telic --lib --test facade --test cross_language --test typed
+    cargo test --locked -p telic --features schemars --test typed
+    python3 "$ROOT/scripts/verify_sdk_typing.py" --language rust
     ;;
   typescript)
     pnpm --dir sdk/typescript install --frozen-lockfile
     pnpm --dir sdk/typescript run build
     pnpm --dir sdk/typescript test
+    python3 "$ROOT/scripts/verify_sdk_typing.py" --language typescript
     ;;
   python)
+    python3 "$ROOT/scripts/verify_sdk_typing.py" --language python
     uv run --project sdk/python --frozen python -m unittest discover -s "$ROOT/sdk/python/tests"
     ;;
   go)
-    (cd sdk/go && go test ./...)
+    python3 "$ROOT/scripts/verify_sdk_typing.py" --language go
+    (cd sdk/go && go vet ./... && go test ./...)
     ;;
   *)
     echo "unsupported SDK language: $LANGUAGE" >&2

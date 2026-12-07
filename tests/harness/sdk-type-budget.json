@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "description": "Machine-checked public SDK weak-type and dynamic-boundary budget across Rust, Go, TypeScript, and Python.",
+  "principles": {
+    "closed_protocol_weak_types_allowed": 0,
+    "allowed_dynamic_boundaries": [
+      "strict_wire_echo_raw_bytes",
+      "schema_polymorphic_user_json_payload",
+      "json_schema_document",
+      "opaque_artifact_bytes",
+      "compile_time_generic_type_parameter"
+    ]
+  },
+  "go": {
+    "package_dir": "sdk/go",
+    "max_exported_map_string_any": 0,
+    "max_exported_interface_empty": 0,
+    "max_exported_value_any": 0,
+    "allowed_exported_raw_message_symbols": [
+      {
+        "pattern": "Request json.RawMessage",
+        "boundary": "strict_wire_echo_raw_bytes",
+        "rationale": "Exact compact JSON bytes echoed by EngineTransport for omitted-vs-null correlation."
+      },
+      {
+        "pattern": "Response json.RawMessage",
+        "boundary": "strict_wire_echo_raw_bytes",
+        "rationale": "Exact compact JSON response payload returned by EngineTransport before closed admission."
+      },
+      {
+        "pattern": "func JSONFromRaw(raw json.RawMessage) (JSONValue, error)",
+        "boundary": "schema_polymorphic_user_json_payload",
+        "rationale": "Strict-validated entry point for dynamic user JSON payloads."
+      },
+      {
+        "pattern": "func (value JSONValue) Raw() json.RawMessage",
+        "boundary": "schema_polymorphic_user_json_payload",
+        "rationale": "Strict-validated raw JSON bytes accessor for dynamic user payloads."
+      },
+      {
+        "pattern": "func SchemaFromRaw(raw json.RawMessage) (Schema, error)",
+        "boundary": "json_schema_document",
+        "rationale": "Draft 2020-12 JSON Schema (boolean or object) strict-validated constructor."
+      },
+      {
+        "pattern": "func (schema Schema) Raw() json.RawMessage",
+        "boundary": "json_schema_document",
+        "rationale": "Draft 2020-12 JSON Schema raw bytes accessor."
+      }
+    ]
+  },
+  "typescript": {
+    "source_dir": "sdk/typescript/src",
+    "max_any_annotations": 0,
+    "max_ts_ignore_directives": 0,
+    "max_exported_record_string_unknown": 0,
+    "allowed_exported_unknown_patterns": [
+      {
+        "file": "sdk/typescript/src/typed.ts",
+        "symbol": "StandardJSONSchemaV1",
+        "boundary": "json_schema_document",
+        "rationale": "Zero-dependency structural interop with Standard JSON Schema v1 libraries (Zod v4, Valibot, ArkType); output is normalized into Telic Schema."
+      }
+    ]
+  },
+  "python": {
+    "package_dir": "sdk/python/src/telic",
+    "strict_zero_any_modules": [
+      "sdk/python/src/telic/types.py",
+      "sdk/python/src/telic/typed.py"
+    ],
+    "max_public_any_annotations": 0,
+    "max_type_ignore_comments": 0
+  },
+  "rust": {
+    "source_dir": "crates/telic-sdk/src",
+    "max_allow_warnings": 0,
+    "allowed_pub_serde_json_value_boundaries": {
+      "crates/telic-sdk/src/builder.rs": {
+        "max_lines": 9,
+        "boundary": "json_schema_document",
+        "rationale": "Layer 1 FlowBuilder accepts Draft 2020-12 JSON Schema documents for definitions, components, and effects."
+      },
+      "crates/telic-sdk/src/client.rs": {
+        "max_lines": 15,
+        "boundary": "schema_polymorphic_user_json_payload",
+        "rationale": "Layer 1 Engine/DurableEngine accepts dynamic user JSON inputs, signal payloads, cancellation reasons, and strict wire request snapshots."
+      },
+      "crates/telic-sdk/src/typed.rs": {
+        "max_lines": 29,
+        "boundary": "schema_polymorphic_user_json_payload",
+        "rationale": "TypedEncoder/TypedDecoder/TypedPluginRouter/schema_for_type bridge concrete Rust types and Draft 2020-12 schemas to the frozen JSON wire contract."
+      }
+    }
+  }
+}
