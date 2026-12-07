@@ -22,7 +22,7 @@
   "files": ["dist/src", "README.md"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test dist/test/e2e.js dist/test/typed.js",
+    "test": "node --test dist/test/e2e.js && node --test dist/test/typed.js",
     "prepack": "pnpm run build",
     "prepare:package": "node scripts/prepare-package.mjs"
   },

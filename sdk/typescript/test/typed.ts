@@ -332,7 +332,7 @@ test("TypeScript Layer 2 typed E2E matches cross-language PlanId and durable bou
     return;
   }
 
-  const engine = new CliEngine(engineBin);
+  const engine = new CliEngine(engineBin, { timeoutMs: 60_000 });
   const crossEcho = componentRef<EchoPayload, EchoPayload>({
     id: "test.echo",
     inputSchema: {},
