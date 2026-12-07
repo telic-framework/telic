@@ -98,6 +98,57 @@ const failures = [
   ['Data needed for replay was removed', 'Replay availability is downgraded; nothing is silently regenerated.'],
 ];
 
+const verificationFacts = [
+  {
+    value: '13/13',
+    label: 'Z3 SMT-LIB2 obligations',
+    detail: '7 inductive effect & culmination theorems (unsat) plus 1 negative self-calibration check (sat).',
+    href: '/docs/formal-verification',
+  },
+  {
+    value: '341',
+    label: 'Exact-reject version domains',
+    detail: 'Every wire, persistence, binding, receipt and projection identity closed in versioning/version-domains.json.',
+    href: '/docs/version-contracts',
+  },
+  {
+    value: '4',
+    label: 'Official SDK languages',
+    detail: 'Rust, TypeScript, Python and Go seal identical telic.ir/1 Plans over telic.engine/1.',
+    href: '/docs/sdks',
+  },
+  {
+    value: '1..=32',
+    label: 'Bounded convergence',
+    detail: 'Criterion-guarded scopes abort with zero obligations and require a Satisfied CulminationWitness to commit.',
+    href: '/docs/culmination-and-manifest',
+  },
+];
+
+const docPillarCards = [
+  {
+    title: 'Documentation',
+    eyebrow: 'Start · Concepts · Durable · Evolution · Operations',
+    body: 'Learn the mental model, trace StateRoot CAS recovery and live evolution, configure four-language SDKs, run five end-to-end examples, and diagnose EngineFailure codes.',
+    href: '/docs',
+    cta: 'Open documentation',
+  },
+  {
+    title: 'Verification & Plugins',
+    eyebrow: 'Culmination · Oracle · Z3 SMT · Self-hosting · Plugins',
+    body: 'Declare verified scopes in telic.yaml, enforce pre-run calibration mutants and min_reach coverage, inspect Z3 proofs, and build external telic.plugin/1 subprocesses.',
+    href: '/docs/culmination-and-manifest',
+    cta: 'Explore verification',
+  },
+  {
+    title: 'Specification & Reference',
+    eyebrow: 'Spec · CLI · Manifest · Versions · Conformance · ADRs',
+    body: 'Read the normative RFC-2119 specification, look up exact CLI commands and telic.engine/1 bounds, inspect version contracts, and review profile conformance.',
+    href: '/docs/specification',
+    cta: 'Read specification',
+  },
+];
+
 const tryIt = [
   {
     title: 'Recover and upgrade a long run',
@@ -369,6 +420,65 @@ export default function HomePage() {
                   label={item.cta}
                   className="mt-5 self-start text-text-strong-950"
                 />
+              </Reveal>
+            ))}
+          </div>
+        </section>
+
+        {/* Machine-checked safety & version authority */}
+        <section className={section}>
+          <SectionCopy title="Verified invariants, not best-effort conventions.">
+            Safety laws are proved inductively with Z3, bridged to the Rust kernel by bisimulation
+            testing, and anchored to exact version domains.
+          </SectionCopy>
+          <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 sm:grid-cols-2 lg:grid-cols-4">
+            {verificationFacts.map((fact, i) => (
+              <Reveal key={fact.label} delay={i * 0.05} className="flex">
+                <LiftLink
+                  href={fact.href}
+                  className={cn(
+                    fillCard,
+                    'flex w-full flex-col p-6 transition-colors duration-200 ease-entrance hover:bg-text-strong-950/[0.05] sm:p-7'
+                  )}
+                >
+                  <span className="font-mono text-[28px] font-medium tracking-[-0.02em] text-text-strong-950">
+                    {fact.value}
+                  </span>
+                  <h3 className="mt-3 text-label-md text-text-strong-950">{fact.label}</h3>
+                  <p className="mt-2 flex-1 text-paragraph-13 leading-[20px] text-text-soft-500">
+                    {fact.detail}
+                  </p>
+                </LiftLink>
+              </Reveal>
+            ))}
+          </div>
+        </section>
+
+        {/* Three documentation pillars */}
+        <section className={section}>
+          <SectionCopy title="Three pillars, one repository source of truth.">
+            Every guide, example, plugin doc and specification page compiles directly from Markdown
+            in the repository with no second copy.
+          </SectionCopy>
+          <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 lg:grid-cols-3">
+            {docPillarCards.map((pillar, i) => (
+              <Reveal key={pillar.title} delay={i * 0.05} className="flex">
+                <LiftLink
+                  href={pillar.href}
+                  className={cn(
+                    fillCard,
+                    'flex w-full flex-col p-7 transition-colors duration-200 ease-entrance hover:bg-text-strong-950/[0.05] sm:p-8'
+                  )}
+                >
+                  <p className="font-mono text-[11.5px] text-text-soft-500">{pillar.eyebrow}</p>
+                  <h3 className={cn(DISPLAY_CARD_TITLE_CLASS, 'mt-3 text-balance')}>
+                    {pillar.title}
+                  </h3>
+                  <p className="mt-4 flex-1 text-paragraph-sm text-text-soft-500">{pillar.body}</p>
+                  <span className="mt-8 inline-flex text-label-13 text-text-strong-950 underline decoration-text-strong-950/25 underline-offset-4 group-hover:decoration-text-strong-950">
+                    {pillar.cta}
+                  </span>
+                </LiftLink>
               </Reveal>
             ))}
           </div>

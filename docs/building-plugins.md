@@ -8,6 +8,26 @@ Telic Plans name abstract component and effect IDs — never binaries, URLs, cre
 
 Every subprocess invocation exchanges **one canonical JSON request on stdin** and **one canonical JSON response on stdout**, bounded to **8 MiB** (`MAX_PLUGIN_MESSAGE_BYTES`) per message. Both requests and responses use strict JSON (`deny_unknown_fields`, unique keys, finite numbers, exact 53-bit integers, max nesting depth 128).
 
+```mermaid
+sequenceDiagram
+    participant R as Telic Runtime / Executor
+    participant P as External Plugin (telic.plugin/1)
+
+    R->>P: {"type":"describe"}
+    P-->>R: {"type":"manifest", plugin_version, implementation_id, ops}
+    Note over R: Verify pinned implementation_id & revision before I/O
+    R->>P: {"type":"call", component, input}
+    P-->>R: {"type":"call_result", value} | {"type":"expected_failure", error}
+    R->>P: {"type":"prepare_effect", operation, intent_id, input}
+    P-->>R: {"type":"prepared"}
+    Note over R: Scope commits -> release authorized
+    R->>P: {"type":"dispatch_effect", operation, intent_id, attempt, input}
+    P-->>R: {"type":"effect_result", attempt, outcome: "applied"|"not_applied"|"unknown", value}
+    Note over R,P: On timeout / lost ack / "unknown" -> never redispatch fresh intent
+    R->>P: {"type":"reconcile_effect", intent_id, attempt, decision: "observe", ...}
+    P-->>R: {"type":"reconciliation_result", attempt, resolution, value}
+```
+
 ### Requests
 
 | `type` | Required fields | Purpose |

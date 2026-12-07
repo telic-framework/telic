@@ -11,6 +11,22 @@ Telic exposes four official language SDKs over one shared semantic boundary:
 
 None of the SDKs implements a second semantic reducer or computes canonical identities locally. Every SDK authors the exact same frozen `telic.ir/1` candidate JSON and communicates with the Rust Engine over `telic.engine/1` (or a custom `EngineTransport` speaking that same complete exchange seam).
 
+```mermaid
+flowchart LR
+    ts["TypeScript SDK<br/>sdk/typescript"]
+    py["Python SDK<br/>sdk/python"]
+    rs["Rust SDK<br/>crates/telic-sdk"]
+    go["Go SDK<br/>sdk/go"]
+    eng["Trusted Rust Engine<br/>telic rpc (telic.engine/1)<br/>Echoes exact accepted request + closed response"]
+    core["telic-core & telic-durable<br/>Seals identical PlanId · Admits CAS · Replays"]
+
+    ts -->|"64 MiB max request"| eng
+    py -->|"64 MiB max request"| eng
+    rs -->|"64 MiB max request"| eng
+    go -->|"64 MiB max request"| eng
+    eng --> core
+```
+
 ## 1. Prerequisites from a source checkout
 
 Build the matching Rust CLI Engine once from the repository root:

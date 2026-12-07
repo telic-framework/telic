@@ -13,6 +13,21 @@ The semantic kernel is a Rust library, not a service. It performs no filesystem,
 network, wall-clock, randomness, model, tool, or provider I/O. Concrete
 integrations sit outside that boundary.
 
+```mermaid
+flowchart TB
+    sdks["Authoring & Clients<br/>Rust · TypeScript · Python · Go SDKs · telic.manifest/1"]
+    engine["Transport & Runtime Boundary<br/>telic-cli (telic.engine/1) · telic-runtime (contracts & binding admission)"]
+    profiles["Provider-Neutral Profile Layer<br/>telic-durable · telic-durable-protocol · telic-profile-protocol<br/>telic-resource · telic-virtual · telic-evolution"]
+    kernel["Trusted Semantic Kernel (Pure Rust, Zero I/O)<br/>telic-core · telic-authenticated-collections"]
+    plugins["Replaceable Infrastructure & Domain Plugins<br/>SQLite / DirectoryStore · Clock · HTTP / Timer · Process Executor<br/>Oracle Runner · FS / ObjectStore · OTel · Optional Agent / MCP"]
+
+    sdks -->|"telic.ir/1 & telic.engine/1"| engine
+    engine --> profiles
+    profiles --> kernel
+    engine -->|"telic.plugin/1"| plugins
+    profiles <-->|"CAS / Clock / Resource seams"| plugins
+```
+
 | Owner | Responsibility |
 | --- | --- |
 | [telic-core](../crates/telic-core/src/lib.rs) | Plan sealing and schema admission, canonical identity, typed commands, deterministic reduction, complete batch replay and compaction proofs |

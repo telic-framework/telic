@@ -692,6 +692,12 @@ scripts                 complete repository verification
 
 ### Integration & verification guides
 
+- [Durable execution & crash recovery](docs/durable-execution.md) — `StateRoot`
+  CAS, issued logical Clock claims, explicit takeover, waits, outbox policies,
+  and large virtual work.
+- [Live evolution & safe upgrades](docs/live-evolution.md) — `latest_compatible`
+  transitive relinking, no-widening admission, shadow/canary rollout, and
+  quiescence-gated migration.
 - [SDKs and multi-language integration](docs/sdks.md) — Rust, TypeScript,
   Python, and Go authoring, `DurableEngine`, and cross-language capability parity.
 - [Culmination & `telic.manifest/1`](docs/culmination-and-manifest.md) —
@@ -705,6 +711,12 @@ scripts                 complete repository verification
   proofs, negative calibration check, and executable bisimulation refinement.
 - [Self-hosting Telic](docs/self-hosting.md) — verifying Telic kernel changes
   through independent culmination and formal gates.
+- [Operations & single-domain setup](docs/operations-and-deployment.md) —
+  SQLite/DirectoryStore configuration, Clock persistence, activation drivers,
+  offline compaction, and OTLP observability.
+- [Troubleshooting & diagnostics](docs/troubleshooting.md) — `EngineFailure`
+  categories, retry dispositions, `unknown_world_outcome` reconciliation, and
+  `telic apply` failure recovery.
 
 ### Normative reference & governance
 

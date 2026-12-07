@@ -1,141 +1,203 @@
 ---
 title: Quick start
-description: Build the engine from a source checkout and watch a long evaluation survive a crash and an upgrade.
+description: Build the engine from a source checkout, run crash recovery and live upgrades, seal one Flow in four languages, and run a calibrated manifest.
 ---
 
 <Callout title="Source checkout only" type="warn">
-  No release or package carries this code. Every command below runs against a
-  clone of the repository.
+  No release or package carries this code yet. Every command below runs against
+  a clone of the repository, and every SDK must come from the same checkout as
+  the Rust CLI engine.
 </Callout>
 
-## The scenario
+## Prerequisites
 
-A team is evaluating hundreds of support cases through a model, an agent or a
-rules engine. The run is expensive and may last for hours. Halfway through:
+- **Rust toolchain** matching `rust-toolchain.toml` (required to build `telic-cli` and run Rust examples).
+- Optional language toolchains for the SDK tabs below: **Node.js 22+ & pnpm 11+** (TypeScript), **Python 3.12+ & uv** (Python), **Go 1.26+** (Go), and **Z3** (formal proofs).
 
-- a worker process crashes;
-- the team ships a better scoring policy;
-- a later policy change is incompatible with the running evaluation.
+<Steps>
+  <Step>
+    ### Clone and run the crash-recovery & live-upgrade tour
 
-Without durable, versioned execution the team must repeat finished work, keep
-its own recovery database, or accept results whose meaning changed mid-run.
-Telic keeps the finished work, applies a compatible update only to work that
-has not started, and rejects the incompatible update before it changes the run.
+    A team is evaluating support cases through an expensive evaluator. Halfway through, a worker process dies, the team ships a compatible scoring upgrade, and a later incompatible change is attempted. Run the deterministic, credential-free tour:
 
-## Run it
+    ```sh
+    git clone https://github.com/telic-framework/telic.git
+    cd telic
+    cargo run -p telic-example-durable-evaluation-campaign -- demo
+    ```
 
-You need a Rust toolchain. The bundled evaluator is deterministic, so the tour
-needs no account, model, network service or container. A first debug build
-and run can take several minutes.
+    The tour runs twelve evaluations, stops after three results, upgrades the scoring policy, resumes, and blocks an incompatible update:
 
-```sh
-git clone https://github.com/telic-framework/telic.git
-cd telic
-cargo run -p telic-example-durable-evaluation-campaign -- demo
-```
+    ```text
+    Telic: safely upgrade a running evaluation
 
-The tour runs twelve evaluations, stops the worker after three results,
-upgrades the scoring policy, resumes, and then tries an unsafe update:
+    Scenario        Evaluate 12 support tickets while the scoring policy changes.
+    ✓ Crash recovery  The worker stopped after 3 results; restart reused all 3.
+    ✓ Safe upgrade    3 completed results kept the original policy;
+                      9 future results used the update.
+    ✓ Compatibility   An incompatible scoring update was blocked before it changed work.
+    ✓ Outcome         12/12 finished without repeating completed evaluations.
+    ```
 
-```text
-Telic: safely upgrade a running evaluation
+    The [durable evaluation campaign guide](/docs/examples/durable-evaluation-campaign) breaks every phase into separate commands.
+  </Step>
 
-Scenario        Evaluate 12 support tickets while the scoring policy changes.
-✓ Crash recovery  The worker stopped after 3 results; restart reused all 3.
-✓ Safe upgrade    3 completed results kept the original policy;
-                  9 future results used the update.
-✓ Compatibility   An incompatible scoring update was blocked before it changed work.
-✓ Outcome         12/12 finished without repeating completed evaluations.
-```
+  <Step>
+    ### Lose an effect response on purpose and reconcile it
 
-It also prints the directory holding the retained state. The
-[campaign guide](/docs/examples/durable-evaluation-campaign) breaks each phase
-into separate commands.
+    Simulate a provider that applies an external action whose acknowledgment never arrives:
 
-## Lose a response on purpose
+    ```sh
+    cargo run -p telic-example-hello-world -- Ada --unknown-once
+    ```
 
-The second failure worth seeing is an external action whose answer never
-arrives:
+    Instead of sending the action a second time, Telic marks the effect `unknown`, retains its structural `intent_id` and execution binding, and reconciles the original intent before completing the Run. See [Hello World](/docs/examples/hello-world).
+  </Step>
 
-```sh
-cargo run -p telic-example-hello-world -- Ada --unknown-once
-```
+  <Step>
+    ### Build the CLI engine and seal one Flow in any of four languages
 
-The provider applies the action but reports nothing. Instead of sending it
-again, the example asks what happened to the original action and continues once
-that is known. [Hello World](/docs/examples/hello-world) walks through the code.
+    Build `./target/debug/telic` once from the repository root:
 
-## Author a Flow
+    ```sh
+    cargo build -p telic-cli
+    ```
 
-Build the engine, then build the TypeScript SDK from the same checkout:
+    Now author the exact same `telic.ir/1` Flow in your preferred language. Every SDK delegates sealing to `./target/debug/telic` over `telic.engine/1` and verifies the complete request echo — so all four seal to the identical `PlanId`:
 
-```sh
-cargo build -p telic-cli
-pnpm --dir sdk/typescript install --frozen-lockfile
-pnpm --dir sdk/typescript run build
-```
+    <Tabs items={['TypeScript', 'Python', 'Rust', 'Go']}>
+      <Tab value="TypeScript">
+        ```sh
+        pnpm --dir sdk/typescript install --frozen-lockfile
+        pnpm --dir sdk/typescript run build
+        ```
 
-Save this as `quickstart.mjs` in the repository root and run it with
-`node quickstart.mjs`:
+        ```js
+        import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
 
-```js
-import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
+        const candidate = new FlowBuilder("hello", {}, {})
+          .component("example.echo", {}, {}, "telic.component-output/1", {
+            capability: "echo",
+          })
+          .call("call.echo", "example.echo", { kind: "input" }, "message")
+          .finish({ kind: "binding", name: "message" });
 
-const candidate = new FlowBuilder("hello", {}, {})
-  .component(
-    "example.echo",
-    {},
-    {},
-    "telic.component-output/1",
-    { capability: "echo" },
-  )
-  .call("call.echo", "example.echo", { kind: "input" }, "message")
-  .finish({ kind: "binding", name: "message" });
+        const plan = await new CliEngine("./target/debug/telic").seal(candidate);
+        console.log(plan.plan_id);
+        ```
+      </Tab>
 
-const plan = await new CliEngine("./target/debug/telic").seal(candidate);
-console.log(plan.plan_id);
-```
+      <Tab value="Python">
+        ```sh
+        uv run --project sdk/python --frozen python - <<'PY'
+        from telic import CliEngine, FlowBuilder
 
-It prints the identity of the sealed Plan:
+        candidate = (
+            FlowBuilder("hello", {}, {})
+            .component(
+                "example.echo",
+                {},
+                {},
+                "telic.component-output/1",
+                {"capability": "echo"},
+            )
+            .call("call.echo", "example.echo", {"kind": "input"}, "message")
+            .finish({"kind": "binding", "name": "message"})
+        )
 
-```text
-sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e
-```
+        plan = CliEngine("./target/debug/telic").seal(candidate)
+        print(plan["plan_id"])
+        PY
+        ```
+      </Tab>
 
-The same Flow written with the Python, Rust or Go SDK seals to the same
-identity, because every SDK sends its candidate to the same engine and none of
-them computes identities itself. See
-[SDKs and multi-language integration](/docs/sdks) for Rust, Python, Go and
-`DurableEngine` examples.
+      <Tab value="Rust">
+        ```rust
+        use std::collections::BTreeMap;
+        use serde_json::json;
+        use telic::{COMPONENT_OUTPUT_ARTIFACT_KIND, CliEngine, Engine, Expression, FlowBuilder};
 
-## Declare it instead
+        let candidate = FlowBuilder::new("hello", json!({}), json!({}))
+            .component(
+                "example.echo",
+                json!({}),
+                json!({}),
+                COMPONENT_OUTPUT_ARTIFACT_KIND,
+                BTreeMap::from([("capability".to_owned(), "echo".to_owned())]),
+            )
+            .call("call.echo", "example.echo", Expression::Input, "message")
+            .finish(Expression::Binding {
+                name: "message".to_owned(),
+            });
 
-A Flow can also be declared in a `telic.yaml` manifest and run with
-`telic apply`. This example kills three calibration mutants before Attempt 1,
-aborts Attempt 1 with zero writes, and publishes only after an independent
-Oracle is satisfied on Attempt 2:
+        let plan = CliEngine::new("./target/debug/telic").seal(&candidate)?;
+        println!("{}", plan.plan_id);
+        ```
+      </Tab>
 
-```sh
-./target/debug/telic manifest compile examples/oracle-verification/telic.yaml
-./target/debug/telic apply examples/oracle-verification/telic.yaml
-```
+      <Tab value="Go">
+        ```go
+        engine := telic.CliEngine{Executable: "./target/debug/telic"}
 
-The command prints a canonical `telic.apply-report/1` JSON report with the
-outcome, the calibration mutants killed, the state tags reached, the number of
-attempts it took, the admitted `CulminationWitness` and the Plan it ran. See
-[Oracle verification](/docs/examples/oracle-verification) and
-[Culmination and telic.yaml](/docs/culmination-and-manifest).
+        candidate := telic.NewFlow("hello", map[string]any{}, map[string]any{}).
+            Component(
+                "example.echo",
+                map[string]any{},
+                map[string]any{},
+                "telic.component-output/1",
+                map[string]string{"capability": "echo"},
+            ).
+            Call("call.echo", "example.echo", telic.Expression{"kind": "input"}, "message").
+            Finish(telic.Expression{"kind": "binding", "name": "message"})
 
-## Next
+        plan, err := engine.Seal(candidate)
+        fmt.Println(plan.PlanID, err)
+        ```
+      </Tab>
+    </Tabs>
 
-- [Core concepts](/docs/concepts) and [Glossary](/docs/glossary) explain VECs,
-  honest `unknown` effects, execution bindings and convergence.
-- [SDKs and multi-language integration](/docs/sdks) covers Rust, TypeScript,
-  Python, Go and `DurableEngine`.
-- [Oracle verification and calibration](/docs/oracle-and-calibration) and
-  [Building and binding plugins](/docs/building-plugins) show how to write
-  independent verifiers and external `telic.plugin/1` subprocesses.
-- [CLI and manifest reference](/docs/cli-and-manifest-reference) and
-  [Version contracts](/docs/version-contracts) provide exact lookup tables.
-- [Conformance and status](/docs/conformance) lists what each part of the tree
-  claims today.
+    Measured output from this source checkout:
+
+    ```text
+    sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e
+    ```
+  </Step>
+
+  <Step>
+    ### Run a declarative manifest gated by calibration mutants and an Oracle
+
+    Compile and apply `examples/oracle-verification/telic.yaml`. Before Attempt 1 runs, Telic kills three declared calibration mutants, aborts Attempt 1 with zero released writes, and commits only after Attempt 2 satisfies the independent Oracle and all five `min_reach` state tags:
+
+    ```sh
+    ./target/debug/telic manifest compile examples/oracle-verification/telic.yaml
+    ./target/debug/telic apply examples/oracle-verification/telic.yaml
+    ```
+
+    The command prints a canonical `telic.apply-report/1` JSON report with `"outcome": "completed"`, `"attempts": 2`, three killed calibration mutants, five reached states, and the admitted `CulminationWitness`.
+  </Step>
+</Steps>
+
+## Where to go next
+
+<Cards>
+  <Card
+    title="Core concepts"
+    description="Understand Flows, VECs, honest effects, execution bindings, convergence and live evolution."
+    href="/docs/concepts"
+  />
+  <Card
+    title="Durable execution & recovery"
+    description="Deep dive into StateRoot CAS, logical Clock claims, explicit takeover, waits and virtual work."
+    href="/docs/durable-execution"
+  />
+  <Card
+    title="SDKs & multi-language integration"
+    description="Configure DurableEngine, custom transports, wire bounds and the four-language parity matrix."
+    href="/docs/sdks"
+  />
+  <Card
+    title="Oracle verification & calibration"
+    description="Learn how SplitMix64 histories, shrinking, min_reach and external oracle.calibrate gates work."
+    href="/docs/oracle-and-calibration"
+  />
+</Cards>

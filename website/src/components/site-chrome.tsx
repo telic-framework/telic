@@ -107,8 +107,7 @@ export function LiftLink({
 const navItems = [
   { label: 'Documentation', href: '/docs' },
   { label: 'Quick start', href: '/docs/quick-start' },
-  { label: 'Concepts', href: '/docs/concepts' },
-  { label: 'SDKs', href: '/docs/sdks' },
+  { label: 'Verification & Plugins', href: '/docs/culmination-and-manifest' },
   { label: 'Specification', href: '/docs/specification' },
   { label: 'Status', href: '/docs/conformance' },
 ];
@@ -145,30 +144,33 @@ export function SiteHeader() {
 
 const footerColumns = [
   {
-    title: 'Start & Concepts',
+    title: 'Documentation',
     links: [
-      { label: 'Overview', href: '/docs' },
-      { label: 'Quick start', href: '/docs/quick-start' },
-      { label: 'Core concepts', href: '/docs/concepts' },
-      { label: 'Glossary', href: '/docs/glossary' },
+      { label: 'Overview & Quick start', href: '/docs/quick-start' },
+      { label: 'Durable execution', href: '/docs/durable-execution' },
+      { label: 'Live evolution', href: '/docs/live-evolution' },
+      { label: 'SDKs & integration', href: '/docs/sdks' },
+      { label: 'Operations & troubleshooting', href: '/docs/troubleshooting' },
     ],
   },
   {
-    title: 'Guides',
+    title: 'Verification & Plugins',
     links: [
-      { label: 'SDKs & integration', href: '/docs/sdks' },
       { label: 'Culmination & telic.yaml', href: '/docs/culmination-and-manifest' },
       { label: 'Oracle & calibration', href: '/docs/oracle-and-calibration' },
+      { label: 'Formal verification (Z3)', href: '/docs/formal-verification' },
       { label: 'Building plugins', href: '/docs/building-plugins' },
+      { label: 'Official plugins', href: '/docs/plugins' },
     ],
   },
   {
-    title: 'Reference',
+    title: 'Specification & Reference',
     links: [
-      { label: 'Specification', href: '/docs/specification' },
+      { label: 'Semantic specification', href: '/docs/specification' },
       { label: 'CLI & manifest reference', href: '/docs/cli-and-manifest-reference' },
       { label: 'Version contracts', href: '/docs/version-contracts' },
       { label: 'Conformance & status', href: '/docs/conformance' },
+      { label: 'Testing & verification', href: '/docs/testing' },
     ],
   },
 ];

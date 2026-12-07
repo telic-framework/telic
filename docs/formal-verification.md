@@ -8,14 +8,16 @@ to the Rust implementation via lockstep bisimulation testing.
 
 ## Two-Layer Verification Architecture
 
-```text
-  SMT-LIB2 Inductive Model              Rust Kernel Implementation
-  (formal/smt/*.smt2)                   (crates/telic-core)
-         |                                      |
-         | Z3 inductive proof (unsat)           | cargo test (formal_refinement)
-         v                                      v
-  7 Safety Theorems +                AbstractSpec <== bisimulation ==> Machine
-  1 Negative Calibration (sat)       + verify_replay() + root_parts restore
+```mermaid
+flowchart LR
+    smt["SMT-LIB2 Inductive Model<br/>formal/smt/*.smt2"]
+    z3["Z3 Solver (scripts/verify-formal.py)<br/>7 Safety Theorems (unsat)<br/>+ 1 Negative Calibration (sat)"]
+    rust["Rust Semantic Kernel<br/>crates/telic-core::Machine"]
+    bisim["Executable Bisimulation<br/>formal_refinement.rs<br/>AbstractSpec &lt;==&gt; Machine<br/>+ verify_replay() + root_parts"]
+
+    smt --> z3
+    rust --> bisim
+    z3 -.->|"identical transition guards"| bisim
 ```
 
 1. **Inductive SMT-LIB2 proofs** verify universal safety properties across

@@ -13,28 +13,18 @@ The self-hosting workflow (`examples/self-hosting-telic/telic.yaml`) is authored
 as an ordinary `telic.manifest/1` file importing the standard Coding Agent and
 Oracle packages — it uses zero special-case kernel hooks.
 
-```text
-Operation::Scope (convergence: max_attempts <= 32, independent_binding: true)
-  |
-  +-- Scope.body (Generator Provider: coding-agent)
-  |     1. Inspect task & prior_verdicts (via convergence context_bind)
-  |     2. Propose candidate kernel / protocol patch
-  |     3. Stage `on_scope_commit` mutating effect: publish / apply patch
-  |        (HELD pre-release — cannot dispatch while Scope is Open)
-  |
-  +-- Scope.criterion (Independent Verifier Provider: oracle-runner)
-        Pure, read-only verification pipeline:
-        1. Formal SMT gate: `python3 scripts/verify-formal.py` (all unsat + calibration sat)
-        2. Version-domain closure: `python3 scripts/version_domains.py check`
-        3. Refinement & kernel oracle: `cargo test -p telic-core --test formal_refinement`
-                                       + `cargo test -p telic-core --test culmination_laws`
-        4. Emit closed `CriterionVerdict` (`Satisfied` | `Violated` | `Inconclusive`)
-  |
-  +-- Kernel Admission Gate (`telic-core::Machine`)
-        - Violated / Inconclusive -> AbortScope (0 obligations, staged publish cancelled),
-          feed structured `VerdictFingerprint` + counterexample into Attempt k + 1.
-        - Satisfied + disjoint providers -> Admit `CulminationWitness`, CommitScope,
-          authorize `on_scope_commit` publish effect exactly once.
+```mermaid
+flowchart TB
+    scope["Operation::Scope<br/>convergence: max_attempts &lt;= 32 · independent_binding: true"]
+    body["Scope.body (Generator: coding-agent / worktree-agent)<br/>1. Read task & prior_verdicts via context_bind<br/>2. Stage candidate patch in isolated worktree<br/>3. Stage on_scope_commit publish effect (HELD pre-release)"]
+    crit["Scope.criterion (Independent Verifier: oracle-runner)<br/>Pure read-only gate:<br/>1. Z3 SMT proofs + negative calibration (scripts/verify-formal.py)<br/>2. Version-domain closure + refinement tests / ./verify.sh<br/>3. Emit closed CriterionVerdict (Satisfied | Violated | Inconclusive)"]
+    gate{"Kernel Admission Gate<br/>(telic-core::Machine)"}
+    abort["Violated / Inconclusive -> AbortScope<br/>0 obligations · staged publish cancelled<br/>Feed VerdictFingerprint to Attempt k + 1"]
+    commit["Satisfied + disjoint providers -> CommitScope<br/>Admit CulminationWitness<br/>Authorize on_scope_commit publish effect once"]
+
+    scope --> body --> crit --> gate
+    gate -->|"Violated / Inconclusive"| abort -->|"k &lt; max_attempts"| body
+    gate -->|"Satisfied"| commit
 ```
 
 ## Safety Guarantees for Self-Modification

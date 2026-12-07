@@ -8,9 +8,13 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <DocsLayout
       tree={pageTree}
+      tabMode="top"
       nav={{
         title: <TelicLogo />,
         url: '/',
+      }}
+      sidebar={{
+        defaultOpenLevel: 1,
       }}
       containerProps={{
         className: 'min-w-0 max-w-full overflow-x-clip',
