@@ -35,8 +35,8 @@ When `criterion` is present, the scope is **criterion-guarded**
 3. **Closed verdict contract.** The criterion returns a canonical
    `CriterionVerdict` (`telic.criterion-verdict/1`, capped at 128 KiB):
    - `Satisfied { evidence }` — permits culmination.
-   - `Violated { fingerprint: { law, checkpoint, code }, counterexample, diagnostics }` — blocks commit and feeds structured counterexample evidence to the next attempt.
-   - `Inconclusive { reason, diagnostics }` — blocks commit without fabricating satisfaction.
+   - `Violated { fingerprint: { law, checkpoint, code }, counterexample, diagnostics? }` — blocks commit and feeds structured counterexample evidence to the next attempt.
+   - `Inconclusive { code, reason }` — blocks commit without fabricating satisfaction.
 4. **Self-proving `CulminationWitness`.** Committing a criterion-guarded scope
    requires an admitted `CulminationWitness` Artifact
    (`telic.culmination-witness/1`) whose `verdict_value` is SHA-256 bound to the
@@ -73,23 +73,31 @@ When `convergence` is set alongside `criterion`:
 
 To make authoring and deploying verified flows uniform across languages and
 teams, `crates/telic-manifest` and [`schemas/manifest.schema.json`](../schemas/manifest.schema.json)
-define a single four-section YAML/JSON manifest contract (`telic.manifest/1`):
+define a single four-section YAML/JSON manifest contract (`telic.manifest/1`,
+headed by `manifest_version` and `name`):
 
 1. **`imports`** — Ordinary package imports referencing reusable definitions,
    contracts, and criteria using SemVer selectors (`@1`, `@1.0`, or `@1.0.0`,
    resolved against `telic.package/1` declarations such as `telic/oracle@1.0.0`
    and `telic/coding-agent@1.0.0`). Protocol domains themselves remain integer
    generations (`telic.manifest/1`, `telic.ir/1`, `telic.plugin/1`).
-2. **`contracts`** — Abstract component and effect contracts (input/output JSON
-   Schemas, `output_artifact_kind`, and `EffectProfile` safety attributes).
-3. **`flows`** — Declarative regions using `call`, `invoke`, `wait`, `effect`,
-   and `scope` (including `convergence` and `criterion`).
-4. **`bindings`** — Concrete provider and plugin realization mappings kept
-   strictly outside canonical Plan identity, including independent bindings for
-   body vs. criterion providers. Each provider may bind either an in-process
-   reference `builtin` or an external OS subprocess (`command`, `cwd`, `env`,
-   `timeout_ms`) speaking canonical `telic.plugin/1` over stdin/stdout (for
-   example via `telic plugin-serve <oracle|worktree-agent>`).
+2. **`flow`** — Declarative entry definition, local `components` and `effects`
+   contracts (input/output JSON Schemas, `output_artifact_kind`, and
+   `EffectProfile` safety attributes), local `definitions` using `call`,
+   `invoke`, `wait`, `effect`, and `scope` (including `convergence` and either
+   named or inline `criterion` lifted deterministically to
+   `<scope_site_id>.criterion`), and optional `metadata`.
+3. **`bindings`** — Concrete `providers` realization mappings kept strictly
+   outside canonical Plan identity, including independent bindings for body vs.
+   criterion providers. Each provider may bind either an in-process reference
+   `builtin` (`oracle`, `coding_agent`, `self_hosting`, `state_machine`) or an
+   external OS subprocess (`command`, `cwd`, `env`, `timeout_ms`) speaking
+   canonical `telic.plugin/1` over stdin/stdout (for example via
+   `telic plugin-serve <oracle|worktree-agent>`).
+4. **`policy`** — Execution mode (`embedded` or `durable`), optional `store`
+   (`memory` or `sqlite:<path>`), deterministic Oracle parameters
+   (`oracle_driver`, `seed`, `cases`, `max_steps`), required state coverage
+   (`min_reach`), and pre-run `calibration_mutants`.
 
 `telic apply` compiles the manifest through the trusted Rust compiler into a
 frozen `telic.ir/1` `SealedPlan`, verifies provider bindings (including
@@ -137,6 +145,9 @@ Standard packages are ordinary reusable manifests with no special kernel hooks:
 
 ## Related Documents
 
+- [Oracle verification and calibration](oracle-and-calibration.md) — `telic-oracle` laws, delta shrinking, `min_reach`, and built-in/external `calibration_mutants` gates.
+- [Building and binding plugins](building-plugins.md) — Implementing and binding external `telic.plugin/1` subprocess providers.
+- [CLI and manifest reference](cli-and-manifest-reference.md) — Exact `telic apply` flags, `telic.manifest/1` schema fields, and `telic.apply-report/1` outcomes.
 - [Semantic specification](specification.md) — Normative IR, command, and event rules.
 - [Formal verification](formal-verification.md) — Machine-checked Z3 proofs and bisimulation refinement.
 - [Self-hosting Telic](self-hosting.md) — Applying culmination and formal gates to Telic itself.

@@ -6,7 +6,7 @@ change must prove the Rust transition, frozen wire form, and every language
 projection together. The checked-in harness selects the smallest conservative
 set and escalates an unknown path to the complete suite.
 
-Implementation status: the terminal Engine v5/live-evolution commit matrix and
+Implementation status: the terminal `telic.engine/1` live-evolution commit matrix and
 complete branch-wide catalog must be rerun after final source freeze. No prior
 partial run is current evidence for version authority, SDKs, process death,
 packages, release workflows, or MLIR.
@@ -89,7 +89,7 @@ Rust transport tests also inject explicit `null` into omission-only request,
 success-response, and nested failure-issue members, then prove typed
 reserialization detects the erased presence before execution or response
 admission. A required-nullable Run query result remains a positive control.
-Each successful Engine v5 `execute_live_evolution` response must be one
+Each successful `telic.engine/1` `execute_live_evolution` response must be one
 `EvolutionCommit`. Its observed revision is a valid StateRoot identity, its
 `committed_revision` member is present with either an exact revision or `null`,
 and its semantic receipt matches the exact `evolution_id` and complete command

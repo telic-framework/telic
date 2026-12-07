@@ -1845,7 +1845,7 @@ registry link.
 
 The cross-language mutation MUST be exactly
 `execute_live_evolution(target, evolution_id, command) -> EvolutionCommit`.
-After matching the Engine v5 request echo, an SDK MUST verify the commit's
+After matching the `telic.engine/1` request echo, an SDK MUST verify the commit's
 `observed_revision`, required-nullable `committed_revision`, and semantic
 receipt against the exact partition and command it sent. The receipt MUST NOT
 contain a generic history identity, StateRoot manifest, CAS token, or physical

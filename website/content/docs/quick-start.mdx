@@ -99,31 +99,43 @@ console.log(plan.plan_id);
 It prints the identity of the sealed Plan:
 
 ```text
-sha256:31efaad3ac3092551bb60c4dca96f1621e58ccd7365f07821aa21584d8679481
+sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e
 ```
 
 The same Flow written with the Python, Rust or Go SDK seals to the same
 identity, because every SDK sends its candidate to the same engine and none of
-them computes identities itself.
+them computes identities itself. See
+[SDKs and multi-language integration](/docs/sdks) for Rust, Python, Go and
+`DurableEngine` examples.
 
 ## Declare it instead
 
 A Flow can also be declared in a `telic.yaml` manifest and run with
-`telic apply`. This example publishes a change only after an independent check
-is satisfied:
+`telic apply`. This example kills three calibration mutants before Attempt 1,
+aborts Attempt 1 with zero writes, and publishes only after an independent
+Oracle is satisfied on Attempt 2:
 
 ```sh
+./target/debug/telic manifest compile examples/oracle-verification/telic.yaml
 ./target/debug/telic apply examples/oracle-verification/telic.yaml
 ```
 
-The command prints a JSON report with the outcome, the number of attempts it
-took and the Plan it ran. See
+The command prints a canonical `telic.apply-report/1` JSON report with the
+outcome, the calibration mutants killed, the state tags reached, the number of
+attempts it took, the admitted `CulminationWitness` and the Plan it ran. See
+[Oracle verification](/docs/examples/oracle-verification) and
 [Culmination and telic.yaml](/docs/culmination-and-manifest).
 
 ## Next
 
+- [Core concepts](/docs/concepts) and [Glossary](/docs/glossary) explain VECs,
+  honest `unknown` effects, execution bindings and convergence.
+- [SDKs and multi-language integration](/docs/sdks) covers Rust, TypeScript,
+  Python, Go and `DurableEngine`.
+- [Oracle verification and calibration](/docs/oracle-and-calibration) and
+  [Building and binding plugins](/docs/building-plugins) show how to write
+  independent verifiers and external `telic.plugin/1` subprocesses.
+- [CLI and manifest reference](/docs/cli-and-manifest-reference) and
+  [Version contracts](/docs/version-contracts) provide exact lookup tables.
 - [Conformance and status](/docs/conformance) lists what each part of the tree
   claims today.
-- [Architecture](/docs/architecture) explains the kernel, the plugins and the
-  storage interfaces.
-- [Semantic specification](/docs/specification) is the normative reference.

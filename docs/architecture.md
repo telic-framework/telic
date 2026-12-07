@@ -324,7 +324,7 @@ for the exact dispatch.
 ## Declarative manifests, standard packages, and self-hosting
 
 `crates/telic-manifest` compiles the four-section `telic.manifest/1` format
-(`imports`, `contracts`, `flows`, `bindings`; validated against
+(`imports`, `flow`, `bindings`, `policy`; validated against
 [`schemas/manifest.schema.json`](../schemas/manifest.schema.json)) into frozen
 `telic.ir/1` Plans for `telic apply`. Concrete provider realizations—including
 disjoint body and criterion providers when `independent_binding: true`—remain

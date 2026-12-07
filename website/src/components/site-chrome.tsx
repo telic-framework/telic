@@ -107,6 +107,8 @@ export function LiftLink({
 const navItems = [
   { label: 'Documentation', href: '/docs' },
   { label: 'Quick start', href: '/docs/quick-start' },
+  { label: 'Concepts', href: '/docs/concepts' },
+  { label: 'SDKs', href: '/docs/sdks' },
   { label: 'Specification', href: '/docs/specification' },
   { label: 'Status', href: '/docs/conformance' },
 ];
@@ -143,30 +145,30 @@ export function SiteHeader() {
 
 const footerColumns = [
   {
-    title: 'Start',
+    title: 'Start & Concepts',
     links: [
       { label: 'Overview', href: '/docs' },
       { label: 'Quick start', href: '/docs/quick-start' },
-      { label: 'Hello World', href: '/docs/examples/hello-world' },
-      { label: 'Evaluation campaign', href: '/docs/examples/durable-evaluation-campaign' },
+      { label: 'Core concepts', href: '/docs/concepts' },
+      { label: 'Glossary', href: '/docs/glossary' },
     ],
   },
   {
     title: 'Guides',
     links: [
-      { label: 'Culmination and telic.yaml', href: '/docs/culmination-and-manifest' },
-      { label: 'Official plugins', href: '/docs/plugins' },
-      { label: 'Formal verification', href: '/docs/formal-verification' },
-      { label: 'Self-hosting', href: '/docs/self-hosting' },
+      { label: 'SDKs & integration', href: '/docs/sdks' },
+      { label: 'Culmination & telic.yaml', href: '/docs/culmination-and-manifest' },
+      { label: 'Oracle & calibration', href: '/docs/oracle-and-calibration' },
+      { label: 'Building plugins', href: '/docs/building-plugins' },
     ],
   },
   {
     title: 'Reference',
     links: [
       { label: 'Specification', href: '/docs/specification' },
-      { label: 'Architecture', href: '/docs/architecture' },
-      { label: 'Conformance and status', href: '/docs/conformance' },
-      { label: 'Roadmap', href: '/docs/roadmap' },
+      { label: 'CLI & manifest reference', href: '/docs/cli-and-manifest-reference' },
+      { label: 'Version contracts', href: '/docs/version-contracts' },
+      { label: 'Conformance & status', href: '/docs/conformance' },
     ],
   },
 ];

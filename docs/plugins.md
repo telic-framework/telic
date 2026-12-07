@@ -20,6 +20,7 @@ into Plans and Events.
 | `telic-clock-system` | logical-time observation | OS clock, SQLite through `rusqlite` | strictly increasing per-scope values across restart and backward wall-clock movement, content-identified observations, zero-timeout contention, writable-main proof and exact WAL plus FULL readback before open returns |
 | `telic-executor-process` | `PluginHost` | `std::process`, `wait-timeout` | cleared environment, explicit args/env, bounded pipes, concurrent draining, timeout kill/reap |
 | `telic-observability-otel` | derived observation | `tracing`, OpenTelemetry Rust, OTLP | bounded identity records, caller-composed layer, no global subscriber or semantic authority |
+| `telic-oracle` | pure criterion & calibration `PluginHost` | Rust standard library (`SplitMix64`, bounded subprocess pipes) | deterministic reference Oracle drivers (`oracle.state_machine`, `oracle.patch_safety`, `oracle.kernel_refinement`), fingerprint-preserving delta shrinking, `min_reach` state coverage, `calibration_mutants` survival checks, bounded `oracle.verify_command` command gate, stdio `telic.plugin/1` serving (`telic plugin-serve oracle`), observational-only rejection of all effects |
 | `telic-agent` | optional Agent-domain contracts | typed profile reducers over the M1 StateRoot | Sessions/projections, fresh-only pinned host dispatch, head/count-pinned historical Context pages, input/workspace coupling, capacity-safe staged/external streams, and recovery without an Agent Loop |
 | `telic-agent-mcp` | MCP tool adapter | official `rmcp` | exact tool argument mapping, binding retention, explicit incomplete/error handling, Resource references without loop ownership |
 
@@ -69,3 +70,9 @@ stage. Neither database belongs in the semantic core.
 - Telemetry failure never changes a Run result.
 - Plugin credentials never enter Resource Handles, Plans, Events,
   Continuations, receipts, fixtures, or logs.
+
+## Related Documents
+
+- [Building and binding plugins](building-plugins.md) — Implementing and binding custom `telic.plugin/1` external subprocess providers.
+- [Oracle verification and calibration](oracle-and-calibration.md) — Deep guide to `telic-oracle`, calibration mutants, and `oracle.verify_command`.
+- [Architecture](architecture.md) — Trust boundaries between `telic-core`, `telic-durable`, and plugin crates.

@@ -173,7 +173,7 @@ durable domain, validation pending on the final frozen tree.
   implemented.
 - `telic.live-evolution-control/1` exposes the complete template-scoped
   authority through Rust, TypeScript, Python, and Go without client-side
-  sequencing; Engine v5 returns one `EvolutionCommit` whose physical revisions
+  sequencing; `telic.engine/1` returns one `EvolutionCommit` whose physical revisions
   remain outside the stable semantic receipt.
 
 ## M5 - Isolation and federation

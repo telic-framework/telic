@@ -13,7 +13,7 @@ import { uiMotionSpring } from '@/offloop/motion';
  * frozen IR or the sample changes.
  */
 export const HELLO_PLAN_ID =
-  'sha256:31efaad3ac3092551bb60c4dca96f1621e58ccd7365f07821aa21584d8679481';
+  'sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e';
 
 export const flowTabs: {
   id: string;

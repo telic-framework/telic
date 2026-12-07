@@ -36,19 +36,31 @@ export const docGroups: DocGroup[] = [
     ],
   },
   {
-    title: 'Examples',
+    title: 'Concepts',
     pages: [
       {
-        slug: 'examples/hello-world',
-        title: 'Hello World',
-        description: 'A complete code-first Flow, its plugin, and an ambiguous effect reconciled instead of repeated.',
-        repo: 'examples/hello-world/README.md',
+        slug: 'concepts',
+        title: 'Core concepts',
+        description: 'The mental model: Flow/Run/Result, VEC, honest effects, execution bindings, convergence and live evolution.',
+        repo: 'docs/concepts.md',
       },
       {
-        slug: 'examples/durable-evaluation-campaign',
-        title: 'Durable evaluation campaign',
-        description: 'A long evaluation that loses its worker and changes its scoring policy mid-run.',
-        repo: 'examples/durable-evaluation-campaign/README.md',
+        slug: 'glossary',
+        title: 'Glossary',
+        description: 'Canonical definitions for Telic’s normative terms, artifacts, receipts and status vocabulary.',
+        repo: 'docs/glossary.md',
+      },
+      {
+        slug: 'architecture',
+        title: 'Architecture',
+        description: 'The trust boundary, the compiler and runtime split, plugins and durable storage interfaces.',
+        repo: 'docs/architecture.md',
+      },
+      {
+        slug: 'research-landscape',
+        title: 'Research landscape',
+        description: 'How Telic relates to maintained execution systems and standards, and where it differs on purpose.',
+        repo: 'docs/research-landscape.md',
       },
     ],
   },
@@ -56,10 +68,28 @@ export const docGroups: DocGroup[] = [
     title: 'Guides',
     pages: [
       {
+        slug: 'sdks',
+        title: 'SDKs and multi-language integration',
+        description: 'Authoring telic.ir/1 and calling DurableEngine from Rust, TypeScript, Python and Go, with capability parity.',
+        repo: 'docs/sdks.md',
+      },
+      {
         slug: 'culmination-and-manifest',
         title: 'Culmination and telic.yaml',
         description: 'Verified scopes, bounded convergence, the declarative manifest and telic apply.',
         repo: 'docs/culmination-and-manifest.md',
+      },
+      {
+        slug: 'oracle-and-calibration',
+        title: 'Oracle verification and calibration',
+        description: 'Reference Oracle laws, fingerprint-preserving shrinking, min_reach coverage and pre-run calibration mutants.',
+        repo: 'docs/oracle-and-calibration.md',
+      },
+      {
+        slug: 'building-plugins',
+        title: 'Building and binding plugins',
+        description: 'Implementing external telic.plugin/1 subprocess providers, telic plugin-serve and independent bindings.',
+        repo: 'docs/building-plugins.md',
       },
       {
         slug: 'plugins',
@@ -82,6 +112,41 @@ export const docGroups: DocGroup[] = [
     ],
   },
   {
+    title: 'Examples',
+    pages: [
+      {
+        slug: 'examples/hello-world',
+        title: 'Hello World',
+        description: 'A complete code-first Flow, its plugin, and an ambiguous effect reconciled instead of repeated.',
+        repo: 'examples/hello-world/README.md',
+      },
+      {
+        slug: 'examples/durable-evaluation-campaign',
+        title: 'Durable evaluation campaign',
+        description: 'A long evaluation that loses its worker and changes its scoring policy mid-run.',
+        repo: 'examples/durable-evaluation-campaign/README.md',
+      },
+      {
+        slug: 'examples/oracle-verification',
+        title: 'Oracle verification',
+        description: 'A minimal telic.yaml scope gated by calibration mutants, min_reach and an independent Oracle.',
+        repo: 'examples/oracle-verification/README.md',
+      },
+      {
+        slug: 'examples/verifiable-coding-agent',
+        title: 'Verifiable coding agent',
+        description: 'A bounded propose-and-verify coding scope with zero-write rejection and SQLite replay.',
+        repo: 'examples/verifiable-coding-agent/README.md',
+      },
+      {
+        slug: 'examples/live-worktree-self-hosting',
+        title: 'Live worktree self-hosting',
+        description: 'Two external telic plugin-serve subprocesses verifying edits in detached Git worktrees via ./verify.sh.',
+        repo: 'examples/live-worktree-self-hosting/README.md',
+      },
+    ],
+  },
+  {
     title: 'Reference',
     pages: [
       {
@@ -91,10 +156,16 @@ export const docGroups: DocGroup[] = [
         repo: 'docs/specification.md',
       },
       {
-        slug: 'architecture',
-        title: 'Architecture',
-        description: 'The trust boundary, the compiler and runtime split, plugins and durable storage interfaces.',
-        repo: 'docs/architecture.md',
+        slug: 'cli-and-manifest-reference',
+        title: 'CLI and manifest reference',
+        description: 'Exact telic subcommands, telic.engine/1 RPC envelopes, telic.manifest/1 schemas and apply reports.',
+        repo: 'docs/cli-and-manifest-reference.md',
+      },
+      {
+        slug: 'version-contracts',
+        title: 'Version contracts and compatibility',
+        description: 'Exact-reject protocol domains, SemVer package imports, source-snapshot provenance and migrations.',
+        repo: 'docs/version-contracts.md',
       },
       {
         slug: 'conformance',
@@ -109,15 +180,15 @@ export const docGroups: DocGroup[] = [
         repo: 'docs/roadmap.md',
       },
       {
-        slug: 'research-landscape',
-        title: 'Research landscape',
-        description: 'How Telic relates to maintained execution systems and standards, and where it differs on purpose.',
-        repo: 'docs/research-landscape.md',
+        slug: 'testing',
+        title: 'Testing and verification',
+        description: 'Independent evidence families, execution classes and how the test harness routes changes.',
+        repo: 'docs/testing.md',
       },
     ],
   },
   {
-    title: 'Decisions',
+    title: 'Decisions & Governance',
     pages: [
       {
         slug: 'decisions/0001-small-rust-kernel',
@@ -142,6 +213,12 @@ export const docGroups: DocGroup[] = [
         title: 'ADR 0004: Mature mechanisms below semantics',
         description: 'Why general mechanisms come from maintained libraries behind explicit interfaces.',
         repo: 'docs/decisions/0004-use-mature-mechanisms-below-semantics.md',
+      },
+      {
+        slug: 'contributing-docs',
+        title: 'Documentation architecture & contributing',
+        description: 'How Telic organizes docs, enforces status labels, compiles the site from source and gates changes.',
+        repo: 'docs/contributing-docs.md',
       },
     ],
   },

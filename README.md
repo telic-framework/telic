@@ -45,7 +45,7 @@ than framework semantics.
   declaration and invocation.
 - **Stable program identity.** Validated Plans are canonicalized and assigned a
   content-addressed `PlanId`.
-- **Closed Engine correlation.** Every Engine v5 success echoes the complete
+- **Closed Engine correlation.** Every `telic.engine/1` success echoes the complete
   inner request the strict decoder executed, and SDKs compare it with their
   actual sent wire before accepting the response. Failures have no request echo
   because decoding itself may fail; predecessor success shapes are
@@ -75,10 +75,10 @@ than framework semantics.
   `on_scope_commit` effects cannot release until a verified `Satisfied`
   `CulminationWitness` is admitted, optionally with strictly disjoint body and
   criterion providers (`independent_binding: true`).
-- **Universal declarative manifest (`telic.manifest/1`).** Author flows,
-  contracts, ordinary package imports (such as Oracle and Coding Agent), and
-  provider bindings in one four-section `telic.yaml` file and execute them with
-  `telic apply`.
+- **Universal declarative manifest (`telic.manifest/1`).** Author package
+  `imports`, declarative `flow` definitions and contracts, concrete `bindings`,
+  and execution/calibration `policy` in one four-section `telic.yaml` file and
+  execute them with `telic apply`.
 - **Machine-checked formal safety.** Core effect and culmination laws are
   proved inductively in SMT-LIB2 via Z3 (`scripts/verify-formal.py`), checked
   against vacuity by a negative calibration proof, and bridged to
@@ -592,7 +592,7 @@ applicable release and operator receipts.
 | Durable effect policies | Partial terminal candidate; validation pending | Nested commit gates, eager observation binding, explicit caller release, Run-local outbox authority, Core-bound paged failure/cancellation, and ambiguity reconciliation. |
 | Large virtual work | Partial terminal candidate; validation pending | Bounded materialization, weighted fairness, verified cursor migration, certified cold compaction/partial rehydration, fenced multi-worker recovery, durable checkpoints, and four SDK controls. |
 | Virtual work control | Partial terminal candidate; validation pending | Binding-pinned attempts, work/lease fencing, explicit recovery, closed dispositions, and four SDK transport interfaces. |
-| Live evolution | Partial terminal candidate; validation pending | Unified definition/DAG/rollout authority, compatible transitive relinking, complete Engine `/5` receipts, normalized `EvolutionCurrent` plus keyed StateRoot families, current-head historical replay, durable occurrence pins, content-backed safe-point migration and shadow evidence, canary gates, and rollback. |
+| Live evolution | Partial terminal candidate; validation pending | Unified definition/DAG/rollout authority, compatible transitive relinking, complete `telic.engine/1` receipts, normalized `EvolutionCurrent` plus keyed StateRoot families, current-head historical replay, durable occurrence pins, content-backed safe-point migration and shadow evidence, canary gates, and rollback. |
 | Agent interaction plugin | Optional source implementation; validation pending | Fresh-only identified host dispatch, head/count-pinned Context history, input/workspace coupling, capacity-safe staged/external streams, and real process-death fault matrices. |
 | Process plugin protocol | Source-implemented; validation pending | JSON request/response reference transport. |
 | JSON Schema contracts | Source-implemented; validation pending | Draft 2020-12 Plan and protocol schemas. |
@@ -669,6 +669,7 @@ examples/durable-evaluation-campaign durable recovery/evolution user path
 examples/oracle-verification oracle-gated culmination manifest example
 examples/verifiable-coding-agent multi-attempt coding agent with independent oracle
 examples/self-hosting-telic Telic verifying kernel changes via culmination & SMT gates
+examples/live-worktree-self-hosting external subprocess plugins + Git worktree command gate
 formal                  SMT-LIB2 inductive safety proofs and calibration check
 packages                reusable standard packages (oracle, coding-agent)
 plugins                 replaceable infrastructure and integration adapters
@@ -679,30 +680,54 @@ scripts                 complete repository verification
 
 ## Learn more
 
-- [Semantic specification](docs/specification.md) — canonical objects,
-  Commands, scopes, culmination, effects, bindings, and replay.
+### Concepts & onboarding
+
+- [Core concepts](docs/concepts.md) — mental model for `Flow -> Run -> Result`,
+  VEC, honest `unknown` effects, execution bindings, culmination, and live evolution.
+- [Glossary](docs/glossary.md) — canonical definitions for Telic's normative vocabulary.
+- [Architecture](docs/architecture.md) — trust boundary, compiler/runtime split,
+  plugins, and durable storage interfaces.
+- [Research landscape](docs/research-landscape.md) — similarities and deliberate
+  differences from maintained execution systems and standards.
+
+### Integration & verification guides
+
+- [SDKs and multi-language integration](docs/sdks.md) — Rust, TypeScript,
+  Python, and Go authoring, `DurableEngine`, and cross-language capability parity.
 - [Culmination & `telic.manifest/1`](docs/culmination-and-manifest.md) —
   verified scopes, bounded convergence, `telic apply`, and standard packages.
+- [Oracle verification & calibration](docs/oracle-and-calibration.md) —
+  `telic-oracle` laws, delta shrinking, `min_reach`, and calibration mutant gates.
+- [Building & binding plugins](docs/building-plugins.md) — implementing and
+  binding external `telic.plugin/1` subprocess providers.
+- [Official plugins](docs/plugins.md) — day-one adapters and provider boundaries.
 - [Formal verification](docs/formal-verification.md) — Z3 SMT-LIB2 inductive
   proofs, negative calibration check, and executable bisimulation refinement.
 - [Self-hosting Telic](docs/self-hosting.md) — verifying Telic kernel changes
   through independent culmination and formal gates.
-- [Architecture](docs/architecture.md) — trust boundary, compiler/runtime split,
-  plugins, and durable storage interfaces.
+
+### Normative reference & governance
+
+- [Semantic specification](docs/specification.md) — canonical objects,
+  Commands, scopes, culmination, effects, bindings, and replay.
+- [CLI & manifest reference](docs/cli-and-manifest-reference.md) — exact `telic`
+  subcommands, `telic.engine/1` envelopes, `telic.manifest/1`, and `telic.apply-report/1`.
+- [Version contracts & compatibility](docs/version-contracts.md) — exact-reject
+  protocol domains, SemVer package imports, and migration runbooks (generated full
+  table in [Version domains](docs/version-domains.md)).
 - [Conformance](docs/conformance.md) — source-candidate profile status,
   promotion gates, and fault-oriented test cases.
-- [Research landscape](docs/research-landscape.md) — similarities and deliberate
-  differences from maintained execution systems and standards.
 - [Roadmap](docs/roadmap.md) — durable execution, agent integration, large
   virtual work, live evolution, isolation, and formalization.
+- [Testing](docs/testing.md) — independent evidence topology and harness routing.
+- [Documentation architecture & contributing](docs/contributing-docs.md) — page
+  types, status labeling, single-source site rendering, and doc gates.
 - [Releasing](docs/releasing.md) — immutable npm and crates.io publication.
-- [Version domains](docs/version-domains.md) — generated exact protocol,
-  persistence, binding, receipt, schema, and package ownership.
-- [Official plugins](docs/plugins.md) — day-one adapters and provider boundaries.
-- [ADR 0001](docs/decisions/0001-small-rust-kernel.md) — why the authoritative
-  kernel is small and Rust-first.
-- [ADR 0002](docs/decisions/0002-mlir-outside-core.md) — why MLIR stays outside
-  the runtime core.
+- [ADR 0001](docs/decisions/0001-small-rust-kernel.md) ·
+  [ADR 0002](docs/decisions/0002-mlir-outside-core.md) ·
+  [ADR 0003](docs/decisions/0003-provider-neutral-profile-crates.md) ·
+  [ADR 0004](docs/decisions/0004-use-mature-mechanisms-below-semantics.md) —
+  foundational architecture decisions.
 
 ## Contributing
 

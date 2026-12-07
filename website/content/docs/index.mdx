@@ -48,8 +48,17 @@ Outside a Run:  observe | decide | change
 | `scope` | Grouping decisions, controlling when effects are released, and optionally gating the commit on a check. |
 
 A Flow is authored with the TypeScript, Python, Rust or Go SDK, or declared in a
-`telic.yaml` manifest. Every route produces the same frozen Plan format, and
-one small Rust kernel seals, admits and replays it.
+`telic.yaml` manifest. Every route produces the same frozen `telic.ir/1` Plan
+format, and one small Rust kernel seals, admits and replays it.
+
+## Choose your path
+
+| If you want to… | Follow this sequence |
+| --- | --- |
+| **Evaluate Telic quickly** | [Quick start](/docs/quick-start) -> [Core concepts](/docs/concepts) -> [Durable evaluation campaign](/docs/examples/durable-evaluation-campaign) -> [Conformance and status](/docs/conformance) |
+| **Build an application with an SDK** | [Core concepts](/docs/concepts) -> [Hello World](/docs/examples/hello-world) -> [SDKs and multi-language integration](/docs/sdks) -> [CLI and manifest reference](/docs/cli-and-manifest-reference) |
+| **Gate effects with Oracles & plugins** | [Culmination and telic.yaml](/docs/culmination-and-manifest) -> [Oracle verification and calibration](/docs/oracle-and-calibration) -> [Building and binding plugins](/docs/building-plugins) -> [Live worktree self-hosting](/docs/examples/live-worktree-self-hosting) |
+| **Audit semantics, proofs & contracts** | [Semantic specification](/docs/specification) -> [Formal verification](/docs/formal-verification) -> [Version contracts and compatibility](/docs/version-contracts) -> [Testing and verification](/docs/testing) |
 
 ## Where to go next
 
@@ -57,14 +66,20 @@ one small Rust kernel seals, admits and replays it.
   <Card title="Quick start" href="/docs/quick-start">
     Build the engine and watch a long evaluation survive a crash and an upgrade.
   </Card>
-  <Card title="Hello World" href="/docs/examples/hello-world">
-    A complete Flow, and a lost response reconciled instead of repeated.
+  <Card title="Core concepts" href="/docs/concepts">
+    Learn how Flows, VECs, honest effects, execution bindings and convergence fit together.
   </Card>
-  <Card title="Culmination and telic.yaml" href="/docs/culmination-and-manifest">
-    Release changes only after an independent check is satisfied.
+  <Card title="SDKs and multi-language integration" href="/docs/sdks">
+    Use Rust, TypeScript, Python or Go over telic.engine/1 with an explicit capability parity matrix.
+  </Card>
+  <Card title="Oracle verification and calibration" href="/docs/oracle-and-calibration">
+    Enforce formal laws, min_reach coverage and pre-run calibration mutants before releasing effects.
+  </Card>
+  <Card title="CLI and manifest reference" href="/docs/cli-and-manifest-reference">
+    Look up exact telic commands, telic.engine/1 envelopes and telic.manifest/1 fields.
   </Card>
   <Card title="Conformance and status" href="/docs/conformance">
-    Exactly what is claimed today, and what is not.
+    Exactly what is claimed today, what is pending, and what is not claimed.
   </Card>
 </Cards>
 
@@ -73,12 +88,17 @@ one small Rust kernel seals, admits and replays it.
 Apart from this overview and the quick start, every page here is rendered
 directly from Markdown in the
 [repository](https://github.com/telic-framework/telic); the site keeps no
-second copy. The reference pages are written for maintainers as well as users,
-so they use internal vocabulary and profile labels that the guides avoid.
+second copy. Pages are organized into **Concepts**, **Guides**, **Examples**,
+**Reference**, and **Decisions & Governance** so normative rules never mix with
+tutorials or implementation status. See
+[Documentation architecture & contributing](/docs/contributing-docs).
 
-Maintainer material is not published here and stays in the repository: the
-release runbook, the generated version-domain table, the testing guide, store
-migration runbooks and per-profile maintainer notes.
+Maintainer-only operational material stays in the repository rather than the
+sidebar: the release runbook (`docs/releasing.md`), the generated 341-domain
+table (`docs/version-domains.md`, summarized in
+[Version contracts](/docs/version-contracts)), store migration runbooks
+(`docs/migrations/README.md`), and per-profile maintainer notes
+(`docs/profiles/`).
 
 ## What Telic does not claim
 
