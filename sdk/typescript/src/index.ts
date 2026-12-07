@@ -502,6 +502,7 @@ export const sqliteClock = (
   source_generation: sourceGeneration,
 });
 
+export const COMPONENT_OUTPUT_ARTIFACT_KIND = "telic.component-output/1" as const;
 export const CRITERION_VERDICT_ARTIFACT_KIND = "telic.criterion-verdict/1";
 export const CULMINATION_WITNESS_ARTIFACT_KIND = "telic.culmination-witness/1";
 export const MAX_SCOPE_ATTEMPTS = 32;
@@ -844,17 +845,118 @@ export interface RunCancellationReceipt {
   receipt_id: string;
 }
 
+export type GateOutcome = "pending" | "promote" | "rollback";
+
+export type PatchOperationKind = "add" | "remove" | "replace";
+
+export interface PatchOperation {
+  kind: PatchOperationKind;
+  target: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface SubflowRevision {
+  revision_version: "telic.subflow-revision/1";
+  revision_id: string;
+  logical_ref: string;
+  sequence: number;
+  definition: Definition;
+  references: SubflowReference[];
+}
+
+export interface LinkedPlan {
+  template_id: string;
+  plan: SealedPlan;
+  resolved_revisions: Record<string, string>;
+}
+
+export interface LiveTemplateUpdate {
+  template_id: string;
+  previous_plan_id: string;
+  current_plan_id: string;
+  decision_id: string | null;
+  advanced: boolean;
+}
+
+export interface LivePublicationReceipt {
+  revision: SubflowRevision;
+  updates: LiveTemplateUpdate[];
+}
+
+export interface PlanEdge {
+  edge_id: string;
+  from_plan: string;
+  to_plan: string;
+  operations: PatchOperation[];
+}
+
+export interface MigrationReceipt {
+  request: MigrationRequest;
+  source_witness_id: string;
+  source_binding: ArtifactRef;
+  target_binding: ArtifactRef;
+  source_execution_fence: number;
+  target_epoch: number;
+  adapter_id: string;
+  adapter_revision: string;
+  from_schema: string;
+  to_schema: string;
+  output_state: ArtifactRef;
+  target_continuation: MigrationContinuation;
+  evidence: ArtifactRef;
+}
+
+export interface RestartReceipt {
+  request: RestartRequest;
+  source_witness_id: string;
+  target_plan: SealedPlan;
+}
+
+export interface ShadowComparison {
+  comparison_id: string;
+  subject: string;
+  decision_id: string;
+  primary_plan: string;
+  shadow_plan: string;
+  driver_id: string;
+  driver_revision: string;
+  comparison_policy: string;
+  primary_digest: string;
+  shadow_digest: string;
+  equivalent: boolean;
+  evidence: ArtifactRef;
+}
+
+export interface RolloutEvaluation {
+  evaluation_id: string;
+  gate: RolloutGate;
+  target_observations: number;
+  target_failures: number;
+  equivalent_shadows: number;
+  inequivalent_shadows: number;
+  outcome: GateOutcome;
+  evidence_ids: string[];
+}
+
+export interface RolloutTransition {
+  transition_id: string;
+  from_decision: string;
+  to_decision: string;
+  evaluation: RolloutEvaluation;
+}
+
 export type LiveEvolutionOutcome =
-  | { result: "definition_published"; revision: Record<string, unknown> }
-  | { result: "template_registered"; linked: Record<string, unknown> }
-  | { result: "publication_applied"; receipt: Record<string, unknown> }
-  | { result: "patch_applied"; edge: Record<string, unknown> }
+  | { result: "definition_published"; revision: SubflowRevision }
+  | { result: "template_registered"; linked: LinkedPlan }
+  | { result: "publication_applied"; receipt: LivePublicationReceipt }
+  | { result: "patch_applied"; edge: PlanEdge }
   | { result: "applied" }
   | { result: "occurrence_selected"; pin: OccurrencePin }
-  | { result: "migrated"; receipt: Record<string, unknown> }
-  | { result: "restart_authorized"; receipt: Record<string, unknown> }
-  | { result: "shadow_recorded"; comparison: Record<string, unknown> }
-  | { result: "gate_applied"; transition: Record<string, unknown> };
+  | { result: "migrated"; receipt: MigrationReceipt }
+  | { result: "restart_authorized"; receipt: RestartReceipt }
+  | { result: "shadow_recorded"; comparison: ShadowComparison }
+  | { result: "gate_applied"; transition: RolloutTransition };
 
 export type EvolutionStateFamily =
   | "definition_current"
@@ -1195,30 +1297,36 @@ export interface EffectProfile {
   irreversible: boolean;
 }
 
+export interface ComponentContract {
+  id: string;
+  input_schema: Schema;
+  output_schema: Schema;
+  output_artifact_kind: string;
+  requirements: Record<string, string>;
+}
+
+export interface EffectContract {
+  id: string;
+  input_schema: Schema;
+  output_schema: Schema;
+  profile: EffectProfile;
+  requirements: Record<string, string>;
+}
+
+export interface Definition {
+  id: string;
+  input_schema: Schema;
+  output_schema: Schema;
+  body: Region;
+}
+
 export interface PlanCandidate {
   ir_version: "telic.ir/1";
   name: string;
   entry: string;
-  components: Array<{
-    id: string;
-    input_schema: Schema;
-    output_schema: Schema;
-    output_artifact_kind: string;
-    requirements: Record<string, string>;
-  }>;
-  effects: Array<{
-    id: string;
-    input_schema: Schema;
-    output_schema: Schema;
-    profile: EffectProfile;
-    requirements: Record<string, string>;
-  }>;
-  definitions: Array<{
-    id: string;
-    input_schema: Schema;
-    output_schema: Schema;
-    body: { steps: Step[]; result: Expression };
-  }>;
+  components: ComponentContract[];
+  effects: EffectContract[];
+  definitions: Definition[];
   metadata: Record<string, string>;
 }
 
@@ -2811,10 +2919,14 @@ export class DurableEngine {
     candidate: PlanCandidate,
     input: Json,
     execution: ExecutionClaimRequest,
-  ): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  ): Promise<DurableBoundary> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.startRun(runId, candidate, input, execution),
     ));
+    if (response.type !== "run_boundary") {
+      throw unexpectedResponse("run_boundary", response.type);
+    }
+    return response.boundary;
   }
 
   async observeClock(runId: string): Promise<ClockObservationRef> {
@@ -2937,20 +3049,28 @@ export class DurableEngine {
     return response;
   }
 
-  async resume(runId: string, execution: ExecutionClaimRequest): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  async resume(runId: string, execution: ExecutionClaimRequest): Promise<DurableBoundary> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.resumeRun(runId, execution),
     ));
+    if (response.type !== "run_boundary") {
+      throw unexpectedResponse("run_boundary", response.type);
+    }
+    return response.boundary;
   }
 
   async takeover(
     runId: string,
     expectedFence: number,
     execution: ExecutionClaimRequest,
-  ): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  ): Promise<DurableBoundary> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.takeoverRun(runId, expectedFence, execution),
     ));
+    if (response.type !== "run_boundary") {
+      throw unexpectedResponse("run_boundary", response.type);
+    }
+    return response.boundary;
   }
 
   async signal(
@@ -2958,21 +3078,29 @@ export class DurableEngine {
     key: string,
     waitIds: string[],
     value: Json,
-  ): Promise<DurableResponse> {
-    return await this.submit(
+  ): Promise<WaitActivationReceipt> {
+    const response = await this.submit(
       this.buildCommand(
         () => DurableControlBuilder.activateSignal(activationId, key, waitIds, value),
       ),
     );
+    if (response.type !== "wait_activated") {
+      throw unexpectedResponse("wait_activated", response.type);
+    }
+    return response.receipt;
   }
 
   async release(
     intentId: string,
     execution: ExecutionClaimRequest,
-  ): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  ): Promise<DurableBoundary> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.releaseEffect(intentId, execution),
     ));
+    if (response.type !== "run_boundary") {
+      throw unexpectedResponse("run_boundary", response.type);
+    }
+    return response.boundary;
   }
 
   async resolveEffect(
@@ -2985,8 +3113,8 @@ export class DurableEngine {
     claimEpoch: number,
     resolution: EffectResolution,
     value: Json,
-  ): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  ): Promise<EffectResolutionReceipt> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.resolveEffect(
         resolutionId,
         runId,
@@ -2999,16 +3127,24 @@ export class DurableEngine {
         value,
       ),
     ));
+    if (response.type !== "effect_resolved") {
+      throw unexpectedResponse("effect_resolved", response.type);
+    }
+    return response.receipt;
   }
 
   async cancel(
     cancellationId: string,
     runId: string,
     reason: Json,
-  ): Promise<DurableResponse> {
-    return await this.submit(this.buildCommand(
+  ): Promise<RunCancellationReceipt> {
+    const response = await this.submit(this.buildCommand(
       () => DurableControlBuilder.cancelRun(cancellationId, runId, reason),
     ));
+    if (response.type !== "run_cancelled") {
+      throw unexpectedResponse("run_cancelled", response.type);
+    }
+    return response.receipt;
   }
 
   async evolve(command: LiveEvolutionCommand): Promise<EvolutionCommit> {
@@ -7149,3 +7285,35 @@ function unboxExactFractionTokens(value: unknown): unknown {
     Object.entries(value).map(([key, child]) => [key, unboxExactFractionTokens(child)]),
   );
 }
+
+/** Verify an ArtifactRecord's content identity and decode its bytes as strict JSON. */
+export function parseArtifactJson(record: ArtifactRecord): Json {
+  try {
+    validateArtifactRecord(record);
+  } catch (error) {
+    throw new EngineError({
+      category: "contract_violation",
+      phase: "validate_request",
+      code: "invalid_artifact_record",
+      message: `artifact record integrity verification failed: ${errorMessage(error)}`,
+      retry_disposition: "never",
+    });
+  }
+  const decodedBytes = Buffer.from(record.bytes, "base64");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(decodedBytes);
+  try {
+    const parsed = unboxExactFractionTokens(parseStrictJson(text));
+    assertStrictJson(parsed);
+    return parsed as Json;
+  } catch (error) {
+    throw new EngineError({
+      category: "contract_violation",
+      phase: "validate_request",
+      code: "invalid_artifact_json",
+      message: `artifact payload is outside strict JSON: ${errorMessage(error)}`,
+      retry_disposition: "never",
+    });
+  }
+}
+
+export * from "./typed.js";

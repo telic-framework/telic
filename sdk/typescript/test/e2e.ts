@@ -1594,7 +1594,7 @@ test("TypeScript live-evolution successes are recursively closed and self-consis
   const targetPlan = contentId("6");
   const sealedPlan = { plan_id: targetPlan, candidate };
   const revision = {
-    revision_version: "telic.subflow-revision/1",
+    revision_version: "telic.subflow-revision/1" as const,
     revision_id: contentId("7"),
     logical_ref: "module:fixture",
     sequence: 1,
@@ -1625,9 +1625,9 @@ test("TypeScript live-evolution successes are recursively closed and self-consis
     },
   ];
   const patchOperations = [
-    { kind: "add", target: "component:a", before: null, after: digest("1") },
-    { kind: "replace", target: "definition:b", before: digest("2"), after: digest("3") },
-    { kind: "remove", target: "effect:c", before: digest("4"), after: null },
+    { kind: "add" as const, target: "component:a", before: null, after: digest("1") },
+    { kind: "replace" as const, target: "definition:b", before: digest("2"), after: digest("3") },
+    { kind: "remove" as const, target: "effect:c", before: digest("4"), after: null },
   ];
   const sourceEpoch = 4;
   const sourceContinuation = {
@@ -2700,7 +2700,7 @@ test("TypeScript seals an apply-patch target before mutation and binds the retur
     kind: "telic.evolution-evidence/1",
   };
   const operations = [{
-    kind: "add",
+    kind: "add" as const,
     target: "definition:next",
     before: null,
     after: digest("5"),
@@ -3614,13 +3614,13 @@ test("TypeScript custom transport receives ordinary fractional JSON", async () =
       };
     },
   };
-  const response = await new DurableEngine(
+  const boundary = await new DurableEngine(
     directoryStore("unused"),
     processTarget(process.execPath),
     sqliteClock("unused", "clock:custom-fraction", `sha256:${"6".repeat(64)}`),
     transport,
   ).start("run:custom-fraction", candidate, 0.1, fixtureExecution());
-  assert.equal(response.type, "run_boundary");
+  assert.equal(boundary.status, "completed");
 });
 
 test("TypeScript DurableEngine closes custom transport validation and response-loss boundaries", async () => {
@@ -4246,7 +4246,7 @@ test("TypeScript candidate seals and executes through the Rust engine", async (c
       owner: "driver:sdk-typescript",
       clock: laterClockRef,
       ttl: 30,
-    })).type, "run_boundary");
+    })).status, "completed");
     assert.notEqual(
       (await new DurableEngine(target, undefined, undefined, engine).runCurrent(
         "run:typescript-durable-e2e",

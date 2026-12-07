@@ -177,3 +177,34 @@ JavaScript time. These authoring helpers do not add a Virtual operation to
 The release workflow uses GitHub Actions npm trusted publishing with provenance.
 That configured workflow does not make an unreleased source checkout a
 published package. The Rust Engine remains the semantic authority.
+
+## Strongly Typed Layer 2 Facade & Standard JSON Schema v1
+
+This package maintains zero runtime dependencies and compiles cleanly under
+`strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`:
+
+- Every `LiveEvolutionOutcome` branch is strongly typed (`SubflowRevision`,
+  `LinkedPlan`, `LivePublicationReceipt`, `PlanEdge`, `MigrationReceipt`,
+  `RestartReceipt`, `ShadowComparison`, `RolloutTransition`, `RolloutEvaluation`).
+- Layer 2 generics (`TypedFlowBuilder<In, Out>`, `TypedPlanCandidate<In, Out>`,
+  `TypedPlan<In, Out>`, `ComponentRef<In, Out>`, `EffectRef<In, Out>`,
+  `Binding<T>`, `TypedCodec<T>`/`jsonCodec`) and helpers (`sealTyped`,
+  `runTyped`, `startTyped`, `resumeTyped`, `takeoverTyped`, `releaseTyped`,
+  `signalTyped`, `cancelTyped`, `resolveEffectTyped`, `decodeResult`,
+  `decodeArtifactJson`) emit identical `PlanCandidate` JSON to `FlowBuilder`.
+- Zero-dependency Standard JSON Schema v1 (`StandardJSONSchemaV1`) interop
+  (`schemaFromStandard`, `codecFromStandard`, `TypedFlowBuilder.fromStandard`)
+  integrates directly with Zod v4, Valibot, or ArkType while normalizing Draft
+  2020-12 output (stripping top-level `$schema`/`title`, rejecting external
+  `$ref`, and clamping integer bounds to `±9007199254740991`). For Plans that
+  must seal to an identical `plan_id` across languages, share explicit Draft
+  2020-12 schemas.
+
+### Unreleased `0.1.0` Source Migration Notes
+
+- `DurableEngine.start`, `resume`, `takeover`, and `release` now resolve to
+  `DurableBoundary` instead of `DurableResponse`.
+- `DurableEngine.signal` resolves to `WaitActivationReceipt`, `resolveEffect`
+  resolves to `EffectResolutionReceipt`, and `cancel` resolves to
+  `RunCancellationReceipt`.
+- `CliEngine.executeDurable` continues to resolve to `DurableResponse`.
