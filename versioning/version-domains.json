@@ -4,7 +4,7 @@
     "generation": "source-0.1.0-unreleased-generation-1",
     "workspace_version": "0.1.0",
     "state": "source",
-    "source_snapshot_digest": "sha256:63ecb244329e89ae92fc43b27da5689e05bfd29bbc525b80fb0c415866baf930",
+    "source_snapshot_digest": "sha256:fd0835d6fd8841368ebefad4754e646258391ad24ddc2290ec41c65ad6aba639",
     "baseline_source_snapshot_digest": "sha256:a0cb9d71636c83d44bc1d1b1aa08e691aa840d80df14f55b424d53499ee04395",
     "predecessor_registry_digest": null,
     "predecessor_source_snapshot_digest": null,
