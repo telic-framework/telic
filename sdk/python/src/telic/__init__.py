@@ -17,63 +17,336 @@ import subprocess
 import selectors
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Literal, Protocol, TypedDict, cast
+from typing import Any, Literal, cast
 
-Json = None | bool | int | float | str | list["Json"] | dict[str, "Json"]
+from .types import (
+    COMPONENT_OUTPUT_ARTIFACT_KIND as COMPONENT_OUTPUT_ARTIFACT_KIND,
+    CRITERION_VERDICT_ARTIFACT_KIND as CRITERION_VERDICT_ARTIFACT_KIND,
+    CULMINATION_WITNESS_ARTIFACT_KIND as CULMINATION_WITNESS_ARTIFACT_KIND,
+    MAX_SCOPE_ATTEMPTS as MAX_SCOPE_ATTEMPTS,
+    MAX_VERDICT_BYTES as MAX_VERDICT_BYTES,
+    ActivateWaitCommand as ActivateWaitCommand,
+    ActiveRunExecutionStatus as ActiveRunExecutionStatus,
+    AppliedOutcome as AppliedOutcome,
+    ApplyGateEvolutionCommand as ApplyGateEvolutionCommand,
+    ApplyLiveCommand as ApplyLiveCommand,
+    ApplyPatchEvolutionCommand as ApplyPatchEvolutionCommand,
+    ArrayExpression as ArrayExpression,
+    ArtifactRecord as ArtifactRecord,
+    ArtifactRef as ArtifactRef,
+    AttemptItemSelector as AttemptItemSelector,
+    AttemptRunItem as AttemptRunItem,
+    BackpressureParkReason as BackpressureParkReason,
+    BindingExpression as BindingExpression,
+    BudgetParkReason as BudgetParkReason,
+    CallStep as CallStep,
+    CanaryRolloutMode as CanaryRolloutMode,
+    CancellationCommand as CancellationCommand,
+    CancelledRunBoundary as CancelledRunBoundary,
+    CancelledRunExecutionStatus as CancelledRunExecutionStatus,
+    CancelledWorkResolution as CancelledWorkResolution,
+    CancelRunCommand as CancelRunCommand,
+    CapabilityParkReason as CapabilityParkReason,
+    ClaimedWork as ClaimedWork,
+    ClockObservation as ClockObservation,
+    ClockObservationRef as ClockObservationRef,
+    ClockObservationResult as ClockObservationResult,
+    ClockObservedEngineResponse as ClockObservedEngineResponse,
+    CompletedExecution as CompletedExecution,
+    CompletedRunBoundary as CompletedRunBoundary,
+    CompletedRunExecutionStatus as CompletedRunExecutionStatus,
+    ComponentContract as ComponentContract,
+    ComponentOccurrence as ComponentOccurrence,
+    ComponentOccurrenceState as ComponentOccurrenceState,
+    ComponentOutcome as ComponentOutcome,
+    ContentDigestResourceIntegrity as ContentDigestResourceIntegrity,
+    ContinuationExecutionClaim as ContinuationExecutionClaim,
+    ConvergenceSpec as ConvergenceSpec,
+    CriterionVerdict as CriterionVerdict,
+    CulminationInconclusiveExecution as CulminationInconclusiveExecution,
+    CulminationInconclusiveRunBoundary as CulminationInconclusiveRunBoundary,
+    CulminationWitness as CulminationWitness,
+    Definition as Definition,
+    DefinitionPublishedOutcome as DefinitionPublishedOutcome,
+    DependencyParkReason as DependencyParkReason,
+    DurableAttemptSummary as DurableAttemptSummary,
+    DurableBoundary as DurableBoundary,
+    DurableCommand as DurableCommand,
+    DurableContinuation as DurableContinuation,
+    DurableContinuationStatus as DurableContinuationStatus,
+    DurableEffectDispatch as DurableEffectDispatch,
+    DurableEffectSummary as DurableEffectSummary,
+    DurableExecutedEngineResponse as DurableExecutedEngineResponse,
+    DurableFrameState as DurableFrameState,
+    DurableOccurrenceSummary as DurableOccurrenceSummary,
+    DurablePageCursor as DurablePageCursor,
+    DurablePagePosition as DurablePagePosition,
+    DurablePageQueryKind as DurablePageQueryKind,
+    DurablePageQueryOptions as DurablePageQueryOptions,
+    DurableQueryPage as DurableQueryPage,
+    DurableResponse as DurableResponse,
+    DurableRunCurrent as DurableRunCurrent,
+    DurableRunCurrentResponse as DurableRunCurrentResponse,
+    DurableRunIndexSummary as DurableRunIndexSummary,
+    DurableRunItem as DurableRunItem,
+    DurableRunItemQuery as DurableRunItemQuery,
+    DurableRunItemResponse as DurableRunItemResponse,
+    DurableRunItemSelector as DurableRunItemSelector,
+    DurableWaitCondition as DurableWaitCondition,
+    DurableWaitOwner as DurableWaitOwner,
+    DurableWaitSummary as DurableWaitSummary,
+    EffectContract as EffectContract,
+    EffectExecutionAvailability as EffectExecutionAvailability,
+    EffectItemSelector as EffectItemSelector,
+    EffectNotAppliedRunBoundary as EffectNotAppliedRunBoundary,
+    EffectProfile as EffectProfile,
+    EffectReconciliationBoundary as EffectReconciliationBoundary,
+    EffectReleaseBoundary as EffectReleaseBoundary,
+    EffectResolution as EffectResolution,
+    EffectResolutionCommand as EffectResolutionCommand,
+    EffectResolutionReceipt as EffectResolutionReceipt,
+    EffectResolvedResponse as EffectResolvedResponse,
+    EffectRunItem as EffectRunItem,
+    EffectStep as EffectStep,
+    EffectUnavailableRunBoundary as EffectUnavailableRunBoundary,
+    EngineClockTarget as EngineClockTarget,
+    EngineContractSide as EngineContractSide,
+    EngineDurableTarget as EngineDurableTarget,
+    EngineEvolutionTarget as EngineEvolutionTarget,
+    EngineFailure as EngineFailure,
+    EngineFailureCategory as EngineFailureCategory,
+    EngineIssue as EngineIssue,
+    EngineMigrationProviderTarget as EngineMigrationProviderTarget,
+    EnginePhase as EnginePhase,
+    EnginePluginTarget as EnginePluginTarget,
+    EngineProcessConfig as EngineProcessConfig,
+    EngineRequest as EngineRequest,
+    EngineResponse as EngineResponse,
+    EngineRetryDisposition as EngineRetryDisposition,
+    EngineShadowProviderTarget as EngineShadowProviderTarget,
+    EngineStoreTarget as EngineStoreTarget,
+    EngineTransport as EngineTransport,
+    EngineTransportSuccess as EngineTransportSuccess,
+    EvolutionCommand as EvolutionCommand,
+    EvolutionCommit as EvolutionCommit,
+    EvolutionMutationWrite as EvolutionMutationWrite,
+    EvolutionPersistenceCommand as EvolutionPersistenceCommand,
+    EvolutionPersistenceReceipt as EvolutionPersistenceReceipt,
+    EvolutionStateFamily as EvolutionStateFamily,
+    ExactReplayAvailability as ExactReplayAvailability,
+    ExecuteDurableEngineRequest as ExecuteDurableEngineRequest,
+    ExecuteLiveEvolutionEngineRequest as ExecuteLiveEvolutionEngineRequest,
+    ExecutionBoundaryEngineResponse as ExecutionBoundaryEngineResponse,
+    ExecutionClaimRequest as ExecutionClaimRequest,
+    ExecutionOutcome as ExecutionOutcome,
+    ExecutionResult as ExecutionResult,
+    ExpectedFailureComponentOutcome as ExpectedFailureComponentOutcome,
+    Expression as Expression,
+    FailedRunBoundary as FailedRunBoundary,
+    FailedRunExecutionStatus as FailedRunExecutionStatus,
+    FailedWorkResolution as FailedWorkResolution,
+    FixedRolloutMode as FixedRolloutMode,
+    GateAppliedOutcome as GateAppliedOutcome,
+    GateOutcome as GateOutcome,
+    InconclusiveCriterionVerdict as InconclusiveCriterionVerdict,
+    InlineBase64Data as InlineBase64Data,
+    InlineData as InlineData,
+    InlineJsonData as InlineJsonData,
+    InlineResourceIntegrity as InlineResourceIntegrity,
+    InlineUtf8Data as InlineUtf8Data,
+    InputExpression as InputExpression,
+    InputWaitConditionKind as InputWaitConditionKind,
+    InputWaitSpec as InputWaitSpec,
+    InvokeStep as InvokeStep,
+    Json as Json,
+    LatestCompatibleReferenceStrategy as LatestCompatibleReferenceStrategy,
+    LinkedPlan as LinkedPlan,
+    LiteralExpression as LiteralExpression,
+    LiveEvolutionCommand as LiveEvolutionCommand,
+    LiveEvolutionExecutedEngineResponse as LiveEvolutionExecutedEngineResponse,
+    LiveEvolutionOutcome as LiveEvolutionOutcome,
+    LivePublicationCommand as LivePublicationCommand,
+    LivePublicationReceipt as LivePublicationReceipt,
+    LiveTemplateUpdate as LiveTemplateUpdate,
+    MigratedOutcome as MigratedOutcome,
+    MigrateEvolutionCommand as MigrateEvolutionCommand,
+    MigrationContinuation as MigrationContinuation,
+    MigrationFrame as MigrationFrame,
+    MigrationInvocationPathSegment as MigrationInvocationPathSegment,
+    MigrationReceipt as MigrationReceipt,
+    MigrationRequest as MigrationRequest,
+    ObjectExpression as ObjectExpression,
+    ObservationOutcome as ObservationOutcome,
+    ObserveClockEngineRequest as ObserveClockEngineRequest,
+    ObserveEvolutionCommand as ObserveEvolutionCommand,
+    OccurrenceItemSelector as OccurrenceItemSelector,
+    OccurrencePin as OccurrencePin,
+    OccurrenceRunItem as OccurrenceRunItem,
+    OccurrenceSelectedOutcome as OccurrenceSelectedOutcome,
+    OperationAttempt as OperationAttempt,
+    OperationAttemptState as OperationAttemptState,
+    OutboxState as OutboxState,
+    ParkedWorkResolution as ParkedWorkResolution,
+    ParkReason as ParkReason,
+    PatchAppliedOutcome as PatchAppliedOutcome,
+    PatchOperation as PatchOperation,
+    PatchOperationKind as PatchOperationKind,
+    PinnedReferenceStrategy as PinnedReferenceStrategy,
+    PlanCandidate as PlanCandidate,
+    PlanEdge as PlanEdge,
+    PlanPatch as PlanPatch,
+    PlanTemplate as PlanTemplate,
+    ProviderRefResourceLocation as ProviderRefResourceLocation,
+    PublicationAppliedOutcome as PublicationAppliedOutcome,
+    PublishAndRelinkLiveCommand as PublishAndRelinkLiveCommand,
+    PublishDefinitionLiveCommand as PublishDefinitionLiveCommand,
+    ReconciliationRequiredExecution as ReconciliationRequiredExecution,
+    ReconciliationRequiredRunBoundary as ReconciliationRequiredRunBoundary,
+    ReconciliationState as ReconciliationState,
+    RecoveryWorkResolution as RecoveryWorkResolution,
+    ReferenceStrategy as ReferenceStrategy,
+    Region as Region,
+    RegionMigrationCommand as RegionMigrationCommand,
+    RegionMigrationKind as RegionMigrationKind,
+    RegionMigrationPlan as RegionMigrationPlan,
+    RegionMigrationReceipt as RegionMigrationReceipt,
+    RegionMigrationRequest as RegionMigrationRequest,
+    RegionSourceBinding as RegionSourceBinding,
+    RegionSourceCheckpoint as RegionSourceCheckpoint,
+    RegisterTemplateLiveCommand as RegisterTemplateLiveCommand,
+    RehydratableReplayAvailability as RehydratableReplayAvailability,
+    ReleaseEffectCommand as ReleaseEffectCommand,
+    ReleaseRequiredExecution as ReleaseRequiredExecution,
+    ReleaseRequiredRunBoundary as ReleaseRequiredRunBoundary,
+    ReplayAvailability as ReplayAvailability,
+    ResolveEffectDurableCommand as ResolveEffectDurableCommand,
+    ResourceCandidate as ResourceCandidate,
+    ResourceHandoff as ResourceHandoff,
+    ResourceHandoffActivation as ResourceHandoffActivation,
+    ResourceHandle as ResourceHandle,
+    ResourceIntegrity as ResourceIntegrity,
+    ResourceLocation as ResourceLocation,
+    ResourceManifestDescriptor as ResourceManifestDescriptor,
+    ResourceProducerProvenance as ResourceProducerProvenance,
+    ResourceShape as ResourceShape,
+    RestartAuthorizedOutcome as RestartAuthorizedOutcome,
+    RestartReceipt as RestartReceipt,
+    RestartRequest as RestartRequest,
+    RestartUnderNewPlanEvolutionCommand as RestartUnderNewPlanEvolutionCommand,
+    ResumeRunCommand as ResumeRunCommand,
+    RetryWorkResolution as RetryWorkResolution,
+    RolloutDecision as RolloutDecision,
+    RolloutEvaluation as RolloutEvaluation,
+    RolloutGate as RolloutGate,
+    RolloutMode as RolloutMode,
+    RolloutObservation as RolloutObservation,
+    RolloutTransition as RolloutTransition,
+    RunAttemptPageCommand as RunAttemptPageCommand,
+    RunAttemptPageResponse as RunAttemptPageResponse,
+    RunBoundaryResponse as RunBoundaryResponse,
+    RunCancellationReceipt as RunCancellationReceipt,
+    RunCancelledResponse as RunCancelledResponse,
+    RunCurrentCommand as RunCurrentCommand,
+    RunEffectPageCommand as RunEffectPageCommand,
+    RunEffectPageResponse as RunEffectPageResponse,
+    RunEngineRequest as RunEngineRequest,
+    RunExecutionStatus as RunExecutionStatus,
+    RunFailure as RunFailure,
+    RunFailureClass as RunFailureClass,
+    RunIndexPageCommand as RunIndexPageCommand,
+    RunIndexPageResponse as RunIndexPageResponse,
+    RunItemCommand as RunItemCommand,
+    RunOccurrencePageCommand as RunOccurrencePageCommand,
+    RunOccurrencePageResponse as RunOccurrencePageResponse,
+    RunWaitPageCommand as RunWaitPageCommand,
+    RunWaitPageResponse as RunWaitPageResponse,
+    SatisfiedCriterionVerdict as SatisfiedCriterionVerdict,
+    Schema as Schema,
+    ScopeBodyFramePhase as ScopeBodyFramePhase,
+    ScopeCriterion as ScopeCriterion,
+    ScopeCriterionFramePhase as ScopeCriterionFramePhase,
+    ScopeFramePhase as ScopeFramePhase,
+    ScopeStep as ScopeStep,
+    SealedEngineResponse as SealedEngineResponse,
+    SealedPlan as SealedPlan,
+    SealedResourceEngineResponse as SealedResourceEngineResponse,
+    SealEngineRequest as SealEngineRequest,
+    SealResourceEngineRequest as SealResourceEngineRequest,
+    SelectOccurrenceEvolutionCommand as SelectOccurrenceEvolutionCommand,
+    SetRolloutEvolutionCommand as SetRolloutEvolutionCommand,
+    ShadowComparison as ShadowComparison,
+    ShadowEvolutionCommand as ShadowEvolutionCommand,
+    ShadowRecordedOutcome as ShadowRecordedOutcome,
+    ShadowRequest as ShadowRequest,
+    ShadowRolloutMode as ShadowRolloutMode,
+    SignalWaitActivationSource as SignalWaitActivationSource,
+    SignalWaitConditionKind as SignalWaitConditionKind,
+    SignalWaitSpec as SignalWaitSpec,
+    StartRunCommand as StartRunCommand,
+    Step as Step,
+    SubflowReference as SubflowReference,
+    SubflowRevision as SubflowRevision,
+    SucceededComponentOutcome as SucceededComponentOutcome,
+    SucceededWorkResolution as SucceededWorkResolution,
+    SummaryOnlyReplayAvailability as SummaryOnlyReplayAvailability,
+    SuspendedExecution as SuspendedExecution,
+    SuspendedRunBoundary as SuspendedRunBoundary,
+    SuspensionBoundary as SuspensionBoundary,
+    TakeoverRunCommand as TakeoverRunCommand,
+    TemplateRegisteredOutcome as TemplateRegisteredOutcome,
+    TimerWaitActivationSource as TimerWaitActivationSource,
+    TimerWaitConditionKind as TimerWaitConditionKind,
+    TimerWaitSpec as TimerWaitSpec,
+    UnverifiedResourceIntegrity as UnverifiedResourceIntegrity,
+    UriResourceLocation as UriResourceLocation,
+    VerdictFingerprint as VerdictFingerprint,
+    VerifiedDurableCommandEngineResponse as VerifiedDurableCommandEngineResponse,
+    VerifiedEvolutionCommandEngineResponse as VerifiedEvolutionCommandEngineResponse,
+    VerifiedLiveEvolutionCommandEngineResponse as VerifiedLiveEvolutionCommandEngineResponse,
+    VerifiedWaitActivationEngineResponse as VerifiedWaitActivationEngineResponse,
+    VerifyDurableCommandEngineRequest as VerifyDurableCommandEngineRequest,
+    VerifyEvolutionCommandEngineRequest as VerifyEvolutionCommandEngineRequest,
+    VerifyLiveEvolutionCommandEngineRequest as VerifyLiveEvolutionCommandEngineRequest,
+    VerifyWaitActivationEngineRequest as VerifyWaitActivationEngineRequest,
+    VersionTokenResourceIntegrity as VersionTokenResourceIntegrity,
+    ViolatedCriterionVerdict as ViolatedCriterionVerdict,
+    VirtualArchiveBinding as VirtualArchiveBinding,
+    VirtualClaimCommand as VirtualClaimCommand,
+    VirtualClaimLease as VirtualClaimLease,
+    VirtualCompactionCertificate as VirtualCompactionCertificate,
+    VirtualCompactionCommand as VirtualCompactionCommand,
+    VirtualCompletionSummary as VirtualCompletionSummary,
+    VirtualCursor as VirtualCursor,
+    VirtualLeaseRenewalCommand as VirtualLeaseRenewalCommand,
+    VirtualLeaseRenewalReceipt as VirtualLeaseRenewalReceipt,
+    VirtualRecoveryCommand as VirtualRecoveryCommand,
+    VirtualRecoveryReceipt as VirtualRecoveryReceipt,
+    VirtualRegion as VirtualRegion,
+    VirtualRehydrationCommand as VirtualRehydrationCommand,
+    VirtualRehydrationReceipt as VirtualRehydrationReceipt,
+    VirtualRunWeightCommand as VirtualRunWeightCommand,
+    VirtualRunWeightReceipt as VirtualRunWeightReceipt,
+    WaitActivatedResponse as WaitActivatedResponse,
+    WaitActivation as WaitActivation,
+    WaitActivationReceipt as WaitActivationReceipt,
+    WaitActivationSource as WaitActivationSource,
+    WaitConditionKind as WaitConditionKind,
+    WaitItemSelector as WaitItemSelector,
+    WaitParkReason as WaitParkReason,
+    WaitRunItem as WaitRunItem,
+    WaitSpec as WaitSpec,
+    WaitState as WaitState,
+    WaitStep as WaitStep,
+    WorkItem as WorkItem,
+    WorkOccurrence as WorkOccurrence,
+    WorkOccurrenceState as WorkOccurrenceState,
+    WorkResolution as WorkResolution,
+    WorkResolutionCommand as WorkResolutionCommand,
+    WorldSettlementStatus as WorldSettlementStatus,
+)
 
-
-class ArtifactRef(TypedDict):
-    """One immutable Artifact reference under the closed identity version."""
-
-    identity_version: Literal["telic.artifact/1"]
-    artifact_id: str
-    kind: str
-
-
-class ArtifactRecord(TypedDict):
-    """One immutable Artifact reference and its exact self-verifying bytes."""
-
-    reference: ArtifactRef
-    bytes: str
-
-
-class ResourceProducerProvenance(TypedDict):
-    """Exact producer occurrence and result provenance for one transfer."""
-
-    run_id: str
-    occurrence_id: str
-    result: ArtifactRef
-
-
-class ResourceHandoff(TypedDict):
-    """One external Run-to-Run Resource transfer authority."""
-
-    handoff_version: Literal["telic.resource-handoff/1"]
-    transfer_id: str
-    producer: ResourceProducerProvenance
-    to_run: str
-    slot: str
-    resource: ArtifactRef
-
-
-class ResourceHandoffActivation(TypedDict):
-    """One external activation of a transfer into an exact target Wait."""
-
-    activation_version: Literal["telic.resource-handoff-activation/1"]
-    activation_id: str
-    transfer_id: str
-    to_run: str
-    wait_id: str
-    result: ArtifactRef
-
-
-ParkReason = dict[str, str]
-WorkResolution = dict[str, Any]
-EvolutionCommand = dict[str, Any]
-LiveEvolutionCommand = dict[str, Any]
-LiveEvolutionOutcome = dict[str, Any]
-DurableCommand = dict[str, Any]
 ENGINE_PROTOCOL_VERSION = "telic.engine/1"
 _ENGINE_REQUEST_LIMIT = 64 * 1024 * 1024
 _ENGINE_REQUEST_FRAMING_BYTES = 47
@@ -89,262 +362,6 @@ _ENGINE_DIAGNOSTIC_LIMIT = 1024 * 1024
 _MAX_JSON_DEPTH = 128
 _MAX_JSON_NUMBER_TOKEN_BYTES = 256
 _MAX_JSON_EXPONENT_DIGITS = 6
-
-
-EvolutionStateFamily = Literal[
-    "definition_current",
-    "definition_compatibility_current",
-    "definition_record",
-    "dependency_current",
-    "template_current",
-    "link_record",
-    "plan_record",
-    "edge_record",
-    "rollout_current",
-    "rollout_evidence_current",
-    "rollout_decision",
-    "occurrence_current",
-    "selection_current",
-    "migration_record",
-    "restart_record",
-    "shadow_record",
-    "shadow_subject_current",
-    "observation_record",
-    "observation_occurrence_current",
-    "evidence_current",
-    "decision_transition_current",
-    "transition_record",
-]
-
-
-class EvolutionMutationWrite(TypedDict):
-    family: EvolutionStateFamily
-    storage_key: str
-    value_id: str
-
-
-class EvolutionPersistenceCommand(TypedDict):
-    persistence_version: Literal["telic.evolution-persistence-command/1"]
-    persistence_id: str
-    evolution_id: str
-    command: LiveEvolutionCommand
-
-
-class EvolutionPersistenceReceipt(TypedDict):
-    receipt_version: Literal["telic.evolution-persistence-receipt/1"]
-    receipt_id: str
-    command: EvolutionPersistenceCommand
-    parent_current_id: str | None
-    source_witness_id: str | None
-    outcome: LiveEvolutionOutcome
-    mutations: list[EvolutionMutationWrite]
-    mutation_id: str
-
-
-class EvolutionCommit(TypedDict):
-    observed_revision: str
-    committed_revision: str | None
-    receipt: EvolutionPersistenceReceipt
-
-
-DurablePageQueryKind = Literal[
-    "run_index",
-    "run_waits",
-    "run_effects",
-    "run_occurrences",
-    "run_attempts",
-]
-
-
-class DurablePagePosition(TypedDict):
-    canonical_key: str
-    key_hash: str
-
-
-class DurablePageCursor(TypedDict):
-    query_kind: DurablePageQueryKind
-    run_id: str | None
-    source_revision: str
-    source_root: str
-    position: DurablePagePosition
-
-
-class DurablePageQueryOptions(TypedDict):
-    expected_revision: str | None
-    cursor: DurablePageCursor | None
-    limit: int
-    max_canonical_bytes: int
-
-
-class DurableRunItemQuery(TypedDict):
-    run_id: str
-    expected_revision: str | None
-    selector: dict[str, str]
-    max_canonical_bytes: int
-
-
-class DurableQueryPage(TypedDict):
-    observed_revision: str
-    source_root: str
-    items: list[dict[str, Any]]
-    next_cursor: DurablePageCursor | None
-
-
-class DurableRunCurrentResponse(TypedDict):
-    type: Literal["run_current"]
-    observed_revision: str
-    source_root: str
-    current: dict[str, Any] | None
-
-
-class _EngineStoreTargetRequired(TypedDict):
-    provider: str
-    location: str
-
-
-class EngineStoreTarget(_EngineStoreTargetRequired, total=False):
-    domain: str
-
-
-class EngineProcessConfig(TypedDict):
-    executable: str
-    arguments: list[str]
-    environment: dict[str, str]
-    working_directory: str | None
-    runtime_closure: dict[str, str]
-    timeout_ms: int
-    message_limit: int
-    closure_limit: int
-
-
-class _EnginePluginTargetRequired(TypedDict):
-    provider: Literal["telic.executor-process/1"]
-    process: EngineProcessConfig
-
-
-class EnginePluginTarget(_EnginePluginTargetRequired, total=False):
-    revision: str
-
-
-class EngineClockTarget(TypedDict):
-    provider: Literal["telic.clock-system/1"]
-    location: str
-    source_id: str
-    source_generation: str
-
-
-class ClockObservationRef(TypedDict):
-    """Opaque reference to one receipt retained by the selected Clock."""
-
-    clock_version: Literal["telic.clock-observation/1"]
-    observation_id: str
-    source_id: str
-    source_generation: str
-    scope: str
-
-
-class ClockObservationResult(TypedDict):
-    """Engine correlation authority for one Run-scoped Clock issuance."""
-
-    run_id: str
-    observation: ClockObservationRef
-
-
-class ClockObservation(ClockObservationRef):
-    """Complete receipt retained by a persistence-backed Clock authority."""
-
-    logical_time: int
-    observed_unix_ms: int
-
-
-class ExecutionClaimRequest(TypedDict):
-    """Exact authority input for one durable Run driver."""
-
-    owner: str
-    clock: ClockObservationRef
-    ttl: int
-
-
-class WaitActivation(TypedDict):
-    activation_version: Literal["telic.wait-activation/1"]
-    activation_id: str
-    source: dict[str, str]
-    wait_ids: list[str]
-    result: ArtifactRef
-
-
-class WaitActivationReceipt(TypedDict):
-    receipt_version: Literal["telic.wait-activation-receipt/1"]
-    activation: WaitActivation
-    applied_wait_ids: list[str]
-    ready_run_ids: list[str]
-
-
-class EffectResolutionCommand(TypedDict):
-    resolution_id: str
-    run_id: str
-    intent_id: str
-    execution_binding: ArtifactRef
-    occurrence_binding: str
-    claim_owner: str
-    claim_epoch: int
-    resolution: Literal["resolved_applied", "resolved_not_applied"]
-    value: Json
-
-
-class EffectResolutionReceipt(TypedDict):
-    receipt_version: Literal["telic.effect-resolution-receipt/1"]
-    command: EffectResolutionCommand
-    actual_resolution: Literal["resolved_applied", "resolved_not_applied"]
-    actual_value: Json
-    result: ArtifactRef | None
-    receipt_id: str
-
-
-class CancellationCommand(TypedDict):
-    cancellation_id: str
-    run_id: str
-    reason: Json
-
-
-class CancelledRunBoundary(TypedDict):
-    status: Literal["cancelled"]
-    reason: ArtifactRef
-
-
-class RunCancellationReceipt(TypedDict):
-    receipt_version: Literal["telic.run-cancellation-receipt/1"]
-    command: CancellationCommand
-    boundary: CancelledRunBoundary
-    receipt_id: str
-
-
-class _EngineDurableTargetRequired(TypedDict):
-    store: EngineStoreTarget
-
-
-class EngineDurableTarget(_EngineDurableTargetRequired, total=False):
-    executor: EnginePluginTarget
-    clock: EngineClockTarget
-
-
-class EngineMigrationProviderTarget(TypedDict):
-    adapter_id: str
-    adapter_revision: str
-    process: EnginePluginTarget
-
-
-class EngineShadowProviderTarget(TypedDict):
-    driver_id: str
-    driver_revision: str
-    process: EnginePluginTarget
-
-
-class EngineEvolutionTarget(TypedDict):
-    store: EngineStoreTarget
-    migration_adapter: EngineMigrationProviderTarget | None
-    shadow_driver: EngineShadowProviderTarget | None
-    target_execution_bindings: dict[str, EnginePluginTarget]
 
 
 def directory_store(location: str | Path) -> EngineStoreTarget:
@@ -391,53 +408,12 @@ def sqlite_clock(
     }
 
 
-class EngineIssue(TypedDict, total=False):
-    """One machine-readable validation or contract issue."""
-
-    code: str
-    message: str
-    path: str
-    schema_path: str
-
-
-class _EngineFailureRequired(TypedDict):
-    category: str
-    phase: str
-    code: str
-    message: str
-
-
-class EngineFailure(_EngineFailureRequired, total=False):
-    """Closed structured failure returned by the Rust Engine."""
-
-    contract: str
-    contract_side: str
-    path: str
-    issues: list[EngineIssue]
-    retry_disposition: str
-
-
 class EngineError(RuntimeError):
     """Typed Engine transport or semantic failure."""
 
     def __init__(self, failure: EngineFailure) -> None:
         self.failure = failure
         super().__init__(f"{failure['code']}: {failure['message']}")
-
-
-class EngineTransportSuccess(TypedDict):
-    """Complete accepted request echo and closed Engine response."""
-
-    request: dict[str, Any]
-    response: dict[str, Any]
-
-
-class EngineTransport(Protocol):
-    """Single custom transport seam shared by all Engine operations."""
-
-    def exchange(self, request: dict[str, Any]) -> EngineTransportSuccess:
-        """Exchange one complete strict request snapshot."""
-        ...
 
 
 class EngineCancellation:
@@ -479,627 +455,43 @@ class EngineCancellation:
             return not self._cancelled
 
 
-class ExecutionResult(TypedDict):
-    """Terminal Embedded execution result."""
-
-    run_id: str
-    plan_id: str
-    value: Json
-    projection_digest: str
-    precondition_token: str
-    effects: list[str]
-
-
-class SuspensionBoundary(TypedDict):
-    """Typed wait boundary without a resumable Embedded continuation."""
-
-    run_id: str
-    plan_id: str
-    definition_id: str
-    invocation_id: str
-    site_id: str
-    wait: dict[str, Json]
-    result_bind: str | None
-
-
-class CompletedExecution(TypedDict):
-    status: Literal["completed"]
-    result: ExecutionResult
-
-
-class SuspendedExecution(TypedDict):
-    status: Literal["suspended"]
-    suspension: SuspensionBoundary
-
-
-class EffectReleaseBoundary(TypedDict):
-    """Exact explicit Effect intents requiring caller release."""
-
-    run_id: str
-    plan_id: str
-    intent_ids: list[str]
-
-
-class ReleaseRequiredExecution(TypedDict):
-    status: Literal["release_required"]
-    release: EffectReleaseBoundary
-
-
-class EffectReconciliationBoundary(TypedDict):
-    """Original ambiguous Effect intent requiring reconciliation."""
-
-    run_id: str
-    plan_id: str
-    intent_id: str
-
-
-class ReconciliationRequiredExecution(TypedDict):
-    status: Literal["reconciliation_required"]
-    reconciliation: EffectReconciliationBoundary
-
-
-CRITERION_VERDICT_ARTIFACT_KIND = "telic.criterion-verdict/1"
-CULMINATION_WITNESS_ARTIFACT_KIND = "telic.culmination-witness/1"
-MAX_SCOPE_ATTEMPTS = 32
-MAX_VERDICT_BYTES = 128 * 1024
-
-
-class _ConvergenceSpecOptional(TypedDict, total=False):
-    context_bind: str
-
-
-class ConvergenceSpec(_ConvergenceSpecOptional):
-    """Bounded convergence policy for a criterion-guarded Scope."""
-
-    max_attempts: int
-
-
-class _ScopeCriterionOptional(TypedDict, total=False):
-    independent_binding: bool
-
-
-class ScopeCriterion(_ScopeCriterionOptional):
-    """Culmination criterion evaluated before a Scope may commit."""
-
-    definition: str
-
-
-class VerdictFingerprint(TypedDict):
-    """Stable violation fingerprint preserved across counterexample shrinking."""
-
-    law: str
-    checkpoint: str
-    code: str
-
-
-class _SatisfiedVerdictOptional(TypedDict, total=False):
-    evidence: Json
-
-
-class SatisfiedCriterionVerdict(_SatisfiedVerdictOptional):
-    status: Literal["satisfied"]
-
-
-class _ViolatedVerdictOptional(TypedDict, total=False):
-    diagnostics: str
-
-
-class ViolatedCriterionVerdict(_ViolatedVerdictOptional):
-    status: Literal["violated"]
-    fingerprint: VerdictFingerprint
-    counterexample: Json
-
-
-class InconclusiveCriterionVerdict(TypedDict):
-    status: Literal["inconclusive"]
-    code: str
-    reason: str
-
-
-CriterionVerdict = (
-    SatisfiedCriterionVerdict
-    | ViolatedCriterionVerdict
-    | InconclusiveCriterionVerdict
-)
-
-
-class _CulminationWitnessOptional(TypedDict, total=False):
-    independent_binding: bool
-    body_providers: list[str]
-    criterion_providers: list[str]
-
-
-class CulminationWitness(_CulminationWitnessOptional):
-    """Content-addressed culmination witness required to commit a criterion-guarded Scope."""
-
-    witness_version: Literal["telic.culmination-witness/1"]
-    run_id: str
-    plan_id: str
-    scope_id: str
-    scope_attempt: int
-    candidate: ArtifactRef
-    verdict: ArtifactRef
-    verdict_value: CriterionVerdict
-
-
-class _ScopeBodyPhaseOptional(TypedDict, total=False):
-    prior_verdicts: list[ArtifactRef]
-
-
-class ScopeBodyFramePhase(_ScopeBodyPhaseOptional):
-    phase: Literal["scope_body"]
-    scope_id: str
-    scope_attempt: int
-
-
-class _ScopeCriterionPhaseOptional(TypedDict, total=False):
-    prior_verdicts: list[ArtifactRef]
-    criterion_eval: int
-
-
-class ScopeCriterionFramePhase(_ScopeCriterionPhaseOptional):
-    phase: Literal["scope_criterion"]
-    scope_id: str
-    scope_attempt: int
-    candidate: ArtifactRef
-
-
-ScopeFramePhase = ScopeBodyFramePhase | ScopeCriterionFramePhase
-
-RunFailureClass = Literal[
-    "declared_failure",
-    "runtime_defect",
-    "substrate",
-    "culmination_unconverged",
-]
-
-
-class CulminationInconclusiveExecution(TypedDict):
-    """A Scope criterion returned inconclusive; the Scope remains uncommitted."""
-
-    status: Literal["culmination_inconclusive"]
-    scope_id: str
-    scope_attempt: int
-    verdict: ArtifactRef
-    code: str
-    reason: str
-
-
-ExecutionOutcome = (
-    CompletedExecution
-    | SuspendedExecution
-    | ReleaseRequiredExecution
-    | ReconciliationRequiredExecution
-    | CulminationInconclusiveExecution
-)
-
-
-class RolloutDecision(TypedDict):
-    """One immutable future-selection decision."""
-
-    decision_id: str
-    fallback_plan: str
-    target_plan: str
-    mode: dict[str, Any]
-
-
-class OccurrencePin(TypedDict):
-    """Complete immutable rollout and execution lineage for one occurrence."""
-
-    occurrence_id: str
-    template_id: str
-    decision_id: str
-    plan_id: str
-    execution_binding: ArtifactRef
-    selection_id: str
-
-
-class RolloutObservation(TypedDict):
-    """One terminal observation for a pinned rollout occurrence."""
-
-    observation_id: str
-    decision_id: str
-    occurrence_id: str
-    plan_id: str
-    outcome: str
-    evidence: ArtifactRef
-
-
-class RolloutGate(TypedDict):
-    """Deterministic promotion and rollback thresholds."""
-
-    gate_id: str
-    decision_id: str
-    min_target_observations: int
-    max_target_failures: int
-    min_equivalent_shadows: int
-    max_inequivalent_shadows: int
-
-
-class MigrationInvocationPathSegment(TypedDict):
-    """One exact dynamic invocation edge in a mapped Continuation."""
-
-    site_id: str
-    region_path: list[int]
-    scope_id: str
-
-
-class MigrationFrame(TypedDict):
-    """One mapped interpreter frame and exact target program counter."""
-
-    definition_id: str
-    invocation_id: str
-    invocation_path: list[MigrationInvocationPathSegment]
-    scope_id: str
-    input: ArtifactRef
-    region_path: list[int]
-    next_step: int
-    locals: dict[str, ArtifactRef]
-
-
-class ContinuationExecutionClaim(TypedDict):
-    """Retained single-driver authority for one running Continuation."""
-
-    claim_version: Literal["telic.continuation-execution-claim/1"]
-    run_id: str
-    continuation_id: str
-    owner: str
-    continuation_attempt_id: str
-    fence: int
-    plan_id: str
-    execution_binding_ref: ArtifactRef
-    clock_observation_ref: ClockObservationRef
-    logical_acquired_at: int
-    logical_ttl: int
-    logical_expires_at: int
-
-
-class MigrationContinuation(TypedDict):
-    """Complete source or target interpreter state at a migration boundary."""
-
-    continuation_version: Literal["telic.continuation-state/1"]
-    run_id: str
-    plan_id: str
-    binding_context: str
-    frames: list[MigrationFrame]
-    state: ArtifactRef | None
-    wait_set: list[str]
-    scope_stack: list[str]
-    epoch: int
-    execution_fence: int
-    execution_claim: None
-    status: Literal["ready"]
-
-
-class MigrationRequest(TypedDict):
-    """Semantic migration intent for one exact source epoch and adapter."""
-
-    migration_id: str
-    run_id: str
-    from_plan: str
-    to_plan: str
-    plan_edge_id: str
-    compatibility_id: str
-    expected_source_epoch: int
-    adapter_id: str
-    adapter_revision: str
-
-
-class RestartRequest(TypedDict):
-    """Authorize a replacement Run under one exact new Plan."""
-
-    restart_id: str
-    replacement_run: str
-    run_id: str
-    from_plan: str
-    expected_source_epoch: int
-    to_plan: str
-    input: ArtifactRef
-    evidence: ArtifactRef
-
-
-class ShadowRequest(TypedDict):
-    """Isolated, non-authoritative shadow execution request."""
-
-    comparison_id: str
-    decision_id: str
-    subject: str
-    primary_plan: str
-    shadow_plan: str
-    driver_id: str
-    driver_revision: str
-    input: ArtifactRef
-    comparison_policy: str
-
-
-class WorkItem(TypedDict):
-    """One materialized provider-neutral virtual work item."""
-
-    work_id: str
-    region_id: str
-    run_id: str
-    payload: ArtifactRef
-    capability: str | None
-    priority: int
-    cost: int
-
-
-class VirtualClaimLease(TypedDict):
-    """Fenced worker capacity-slot lease."""
-
-    resource: str
-    owner: str
-    epoch: int
-    expires_at: int
-
-
-class ClaimedWork(TypedDict):
-    """One active work occurrence and its current capacity-slot lease."""
-
-    item: WorkItem
-    owner: str
-    epoch: int
-    occurrence_id: str
-    plan_id: str
-    execution_binding: ArtifactRef
-    lease: VirtualClaimLease
-
-
-class WorkOccurrence(TypedDict):
-    """Binding-pinned M3 work attempt returned by a control transport."""
-
-    occurrence_version: str
-    occurrence_id: str
-    work_id: str
-    region_id: str
-    run_id: str
-    owner: str
-    epoch: int
-    lease_epoch: int
-    plan_id: str
-    execution_binding: ArtifactRef
-    state: str
-    result: ArtifactRef | None
-    error: ArtifactRef | None
-    next_reason: ParkReason | None
-
-
-class WorkResolutionCommand(TypedDict):
-    """Idempotent owner/epoch-fenced M3 resolution command."""
-
-    control_version: str
-    command_id: str
-    work_id: str
-    owner: str
-    epoch: int
-    expected_lease_epoch: int
-    clock: ClockObservationRef
-    resolution: WorkResolution
-
-
-class VirtualCursor(TypedDict):
-    """Opaque provider-owned region cursor."""
-
-    version: str
-    position: str
-    exhausted: bool
-
-
-class RegionSourceBinding(TypedDict):
-    """Exact operation, adapter binding, and implementation revision."""
-
-    operation: str
-    binding: str
-    revision: str
-
-
-class RegionSourceCheckpoint(TypedDict):
-    """Exact source generation and cursor observed by a migration."""
-
-    source: RegionSourceBinding
-    cursor: VirtualCursor
-
-
-class VirtualRegion(TypedDict):
-    """One active or retired virtual source region."""
-
-    region_id: str
-    run_id: str
-    source: RegionSourceBinding
-    source_artifact: ArtifactRef
-    cursor: VirtualCursor
-    estimated_total: int | None
-
-
-class RegionMigrationRequest(TypedDict):
-    """Caller request for an opaque-cursor split or merge plan."""
-
-    migration_id: str
-    kind: str
-    source_region_ids: list[str]
-    target_count: int
-    migration_binding: str
-    migration_revision: str
-
-
-class RegionMigrationPlan(TypedDict):
-    """Adapter-produced split/merge plan with coverage evidence."""
-
-    migration_version: str
-    migration_id: str
-    kind: str
-    expected_sources: dict[str, RegionSourceCheckpoint]
-    targets: list[VirtualRegion]
-    migration_binding: str
-    migration_revision: str
-    coverage_evidence: ArtifactRef
-
-
-class RegionMigrationCommand(TypedDict):
-    """Idempotent region migration control command."""
-
-    control_version: str
-    command_id: str
-    plan: RegionMigrationPlan
-
-
-class RegionMigrationReceipt(TypedDict):
-    """Durable source retirement and target activation receipt."""
-
-    plan: RegionMigrationPlan
-    retired_regions: list[str]
-    active_targets: list[str]
-
-
-class VirtualCompletionSummary(TypedDict):
-    """Bounded projection of one completed virtual region."""
-
-    region_id: str
-    run_id: str
-    occurrence_count: int
-    work_count: int
-    succeeded_count: int
-    failed_count: int
-    cancelled_count: int
-    output_digest: str
-    evidence_digest: str
-    retained_debug_index_digest: str
-
-
-class VirtualArchiveBinding(TypedDict):
-    """One immutable Rust archive provider generation."""
-
-    binding: str
-    revision: str
-
-
-class VirtualCompactionCertificate(TypedDict):
-    """Verified witness retaining exact archived-history interpretation data."""
-
-    certificate_version: str
-    certificate_id: str
-    source_causal_cut: list[str]
-    summary: VirtualCompletionSummary
-    summary_state_digest: str
-    occurrence_root_digest: str
-    parent_work_index_root_digest: str
-    work_index_updates_digest: str
-    work_index_root_digest: str
-    command_root_digest: str | None
-    command_count: int
-    unresolved_obligations: list[str]
-    retained_execution_bindings: list[ArtifactRef]
-    replay_availability: dict[str, Any]
-    rehydration_manifest: dict[str, Any]
-    archive: VirtualArchiveBinding
-
-
-class VirtualCompactionCommand(TypedDict):
-    """Idempotent completed-region compaction request."""
-
-    control_version: str
-    command_id: str
-    region_id: str
-    source_causal_cut: list[str]
-    work_ids: list[str]
-    occurrence_ids: list[str]
-    archived_command_ids: list[str]
-    archive: VirtualArchiveBinding
-
-
-class VirtualRehydrationCommand(TypedDict):
-    """Idempotent exact occurrence-selection request."""
-
-    control_version: str
-    command_id: str
-    certificate_id: str
-    occurrence_ids: list[str]
-
-
-class VirtualRehydrationReceipt(TypedDict):
-    """Exact occurrence identities restored into the hot projection."""
-
-    command: VirtualRehydrationCommand
-    restored_occurrence_ids: list[str]
-
-
-class VirtualClaimCommand(TypedDict):
-    """Idempotent worker capacity-slot claim request."""
-
-    control_version: str
-    command_id: str
-    owner: str
-    slot_id: str
-    execution_binding: ArtifactRef
-    capabilities: list[str]
-    clock: ClockObservationRef
-    lease_ttl: int
-
-
-class VirtualLeaseRenewalCommand(TypedDict):
-    """Idempotent active-claim lease renewal request."""
-
-    control_version: str
-    command_id: str
-    work_id: str
-    owner: str
-    epoch: int
-    expected_lease_epoch: int
-    clock: ClockObservationRef
-    lease_ttl: int
-
-
-class VirtualLeaseRenewalReceipt(TypedDict):
-    """New lease fence committed for one active claim."""
-
-    command: VirtualLeaseRenewalCommand
-    clock_observation: ClockObservation
-    lease: VirtualClaimLease
-
-
-class VirtualRecoveryCommand(TypedDict):
-    """Explicit retry, fail, or cancel decision for an expired claim."""
-
-    control_version: str
-    command_id: str
-    work_id: str
-    expected_owner: str
-    expected_epoch: int
-    expected_lease_epoch: int
-    clock: ClockObservationRef
-    resolution: WorkResolution
-
-
-class VirtualRecoveryReceipt(TypedDict):
-    """Expired occurrence after its admitted recovery disposition."""
-
-    command: VirtualRecoveryCommand
-    clock_observation: ClockObservation
-    occurrence: WorkOccurrence
-
-
-class VirtualRunWeightCommand(TypedDict):
-    """Idempotent future Run scheduling-share update."""
-
-    control_version: str
-    command_id: str
-    run_id: str
-    weight: int
-
-
-class VirtualRunWeightReceipt(TypedDict):
-    """Previous and current Run scheduling weights."""
-
-    command: VirtualRunWeightCommand
-    previous_weight: int
-    current_weight: int
+def parse_artifact_json(record: ArtifactRecord) -> Json:
+    """Verify an ``ArtifactRecord``'s content identity and decode its bytes as strict JSON."""
+    try:
+        _validate_artifact_record(record)
+    except EngineError as error:
+        raise EngineError(
+            {
+                "category": "contract_violation",
+                "phase": "validate_request",
+                "code": "invalid_artifact_record",
+                "message": f"artifact record integrity verification failed: {error}",
+                "retry_disposition": "never",
+            }
+        ) from error
+    raw_bytes = base64.b64decode(record["bytes"], validate=True)
+    try:
+        text = raw_bytes.decode("utf-8")
+        parsed = _unbox_exact_fractions(_strict_json_loads(text))
+        _validate_json_value(parsed)
+    except Exception as error:
+        raise EngineError(
+            {
+                "category": "contract_violation",
+                "phase": "validate_request",
+                "code": "invalid_artifact_json",
+                "message": f"artifact payload is outside strict JSON: {error}",
+                "retry_disposition": "never",
+            }
+        ) from error
+    return cast(Json, parsed)
 
 
 class FlowBuilder:
     """Small code-first builder for the frozen language-neutral IR."""
 
-    def __init__(self, name: str, input_schema: Json, output_schema: Json) -> None:
-        self._candidate: dict[str, Any] = {
+    def __init__(self, name: str, input_schema: Schema, output_schema: Schema) -> None:
+        self._candidate: PlanCandidate = {
             "ir_version": "telic.ir/1",
             "name": name,
             "entry": "main",
@@ -1119,8 +511,8 @@ class FlowBuilder:
     def component(
         self,
         operation_id: str,
-        input_schema: Json,
-        output_schema: Json,
+        input_schema: Schema,
+        output_schema: Schema,
         output_artifact_kind: str,
         requirements: dict[str, str],
     ) -> FlowBuilder:
@@ -1138,9 +530,9 @@ class FlowBuilder:
     def effect_contract(
         self,
         operation_id: str,
-        input_schema: Json,
-        output_schema: Json,
-        profile: dict[str, Json],
+        input_schema: Schema,
+        output_schema: Schema,
+        profile: EffectProfile,
         requirements: dict[str, str],
     ) -> FlowBuilder:
         self._candidate["effects"].append(
@@ -1154,7 +546,7 @@ class FlowBuilder:
         )
         return self
 
-    def call(self, site: str, component: str, expression: dict[str, Json], bind: str) -> FlowBuilder:
+    def call(self, site: str, component: str, expression: Expression, bind: str) -> FlowBuilder:
         self._steps().append(
             {"id": site, "op": "call", "component": component, "input": expression, "bind": bind}
         )
@@ -1163,9 +555,9 @@ class FlowBuilder:
     def definition(
         self,
         definition_id: str,
-        input_schema: Json,
-        output_schema: Json,
-        body: dict[str, Any],
+        input_schema: Schema,
+        output_schema: Schema,
+        body: Region,
     ) -> FlowBuilder:
         """Add one reusable definition to the same immutable Plan."""
         self._candidate["definitions"].append(
@@ -1182,7 +574,7 @@ class FlowBuilder:
         self,
         site: str,
         definition: str,
-        expression: dict[str, Json],
+        expression: Expression,
         bind: str,
     ) -> FlowBuilder:
         """Append one reusable definition invocation."""
@@ -1201,11 +593,11 @@ class FlowBuilder:
         self,
         site: str,
         effect: str,
-        expression: dict[str, Json],
+        expression: Expression,
         occurrence: str,
         bind: str | None = None,
     ) -> FlowBuilder:
-        step: dict[str, Any] = {
+        step: EffectStep = {
             "id": site,
             "op": "effect",
             "effect": effect,
@@ -1217,9 +609,9 @@ class FlowBuilder:
         self._steps().append(step)
         return self
 
-    def wait(self, site: str, wait: dict[str, Json], bind: str | None = None) -> FlowBuilder:
+    def wait(self, site: str, wait: WaitSpec, bind: str | None = None) -> FlowBuilder:
         """Append a durable suspension boundary with its result binding."""
-        step: dict[str, Any] = {"id": site, "op": "wait", "wait": wait}
+        step: WaitStep = {"id": site, "op": "wait", "wait": wait}
         if bind is not None:
             step["bind"] = bind
         self._steps().append(step)
@@ -1228,7 +620,7 @@ class FlowBuilder:
     def scope(
         self,
         site: str,
-        body: dict[str, Json],
+        body: Region,
         bind: str,
     ) -> FlowBuilder:
         """Append a structured auto-commit scope."""
@@ -1238,12 +630,12 @@ class FlowBuilder:
     def scope_with_criterion(
         self,
         site: str,
-        body: dict[str, Json],
+        body: Region,
         criterion: ScopeCriterion,
         bind: str,
     ) -> FlowBuilder:
         """Append a criterion-guarded nested scope (single-attempt culmination)."""
-        normalized_criterion: dict[str, Any] = {"definition": criterion["definition"]}
+        normalized_criterion: ScopeCriterion = {"definition": criterion["definition"]}
         if criterion.get("independent_binding"):
             normalized_criterion["independent_binding"] = True
         self._steps().append(
@@ -1260,18 +652,18 @@ class FlowBuilder:
     def scope_with_convergence(
         self,
         site: str,
-        body: dict[str, Json],
+        body: Region,
         convergence: ConvergenceSpec,
         criterion: ScopeCriterion,
         bind: str,
     ) -> FlowBuilder:
         """Append a bounded-convergence, criterion-guarded nested scope."""
-        normalized_convergence: dict[str, Any] = {
+        normalized_convergence: ConvergenceSpec = {
             "max_attempts": convergence["max_attempts"]
         }
         if "context_bind" in convergence and convergence["context_bind"] is not None:
             normalized_convergence["context_bind"] = convergence["context_bind"]
-        normalized_criterion: dict[str, Any] = {"definition": criterion["definition"]}
+        normalized_criterion: ScopeCriterion = {"definition": criterion["definition"]}
         if criterion.get("independent_binding"):
             normalized_criterion["independent_binding"] = True
         self._steps().append(
@@ -1286,14 +678,14 @@ class FlowBuilder:
         )
         return self
 
-    def finish(self, result: dict[str, Json]) -> dict[str, Any]:
+    def finish(self, result: Expression) -> PlanCandidate:
         self._entry()["body"]["result"] = result
         return copy.deepcopy(self._candidate)
 
-    def _entry(self) -> dict[str, Any]:
+    def _entry(self) -> Definition:
         return self._candidate["definitions"][0]
 
-    def _steps(self) -> list[dict[str, Any]]:
+    def _steps(self) -> list[Step]:
         return self._entry()["body"]["steps"]
 
 
@@ -1301,50 +693,57 @@ class ResourceBuilder:
     """Provider-neutral resource candidates sealed only by the Rust engine."""
 
     @staticmethod
-    def text(text: str, annotations: dict[str, str] | None = None) -> dict[str, Any]:
+    def text(text: str, annotations: dict[str, str] | None = None) -> ResourceCandidate:
         retained_annotations = dict(annotations or {})
-        return {
+        candidate: ResourceCandidate = {
             "resource_version": "telic.resource/1",
             "shape": "inline",
             "media_type": "text/plain",
             "inline": {"encoding": "utf8", "text": text},
             "integrity": {"kind": "inline"},
-            **({} if not retained_annotations else {"annotations": retained_annotations}),
         }
+        if retained_annotations:
+            candidate["annotations"] = retained_annotations
+        return candidate
 
     @staticmethod
-    def json(value: Json, annotations: dict[str, str] | None = None) -> dict[str, Any]:
+    def json(value: Json, annotations: dict[str, str] | None = None) -> ResourceCandidate:
         retained_annotations = dict(annotations or {})
-        return {
+        candidate: ResourceCandidate = {
             "resource_version": "telic.resource/1",
             "shape": "inline",
             "media_type": "application/json",
             "inline": {"encoding": "json", "value": value},
             "integrity": {"kind": "inline"},
-            **({} if not retained_annotations else {"annotations": retained_annotations}),
         }
+        if retained_annotations:
+            candidate["annotations"] = retained_annotations
+        return candidate
 
     @staticmethod
     def external(
-        shape: str,
+        shape: ResourceShape,
         media_type: str,
-        integrity: dict[str, Json],
-        manifest: dict[str, Json] | None = None,
+        integrity: ResourceIntegrity,
+        manifest: ResourceManifestDescriptor | None = None,
         annotations: dict[str, str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ResourceCandidate:
         if shape == "inline":
             raise ValueError("external resource shape cannot be inline")
         if not _is_resource_media_type(media_type):
             raise ValueError("Resource media type is invalid")
         retained_annotations = dict(annotations or {})
-        return {
+        candidate: ResourceCandidate = {
             "resource_version": "telic.resource/1",
             "shape": shape,
             "media_type": media_type,
             "integrity": copy.deepcopy(integrity),
-            **({} if manifest is None else {"manifest": copy.deepcopy(manifest)}),
-            **({} if not retained_annotations else {"annotations": retained_annotations}),
         }
+        if manifest is not None:
+            candidate["manifest"] = copy.deepcopy(manifest)
+        if retained_annotations:
+            candidate["annotations"] = retained_annotations
+        return candidate
 
     @staticmethod
     def handoff(
@@ -1400,8 +799,8 @@ class WaitActivationBuilder:
         activation_id: str,
         key: str,
         wait_ids: list[str],
-        result: dict[str, str],
-    ) -> dict[str, Any]:
+        result: ArtifactRef,
+    ) -> WaitActivation:
         return WaitActivationBuilder._build(
             activation_id,
             {"kind": "signal", "key": key},
@@ -1414,8 +813,8 @@ class WaitActivationBuilder:
         activation_id: str,
         timer_id: str,
         wait_id: str,
-        result: dict[str, str],
-    ) -> dict[str, Any]:
+        result: ArtifactRef,
+    ) -> WaitActivation:
         return WaitActivationBuilder._build(
             activation_id,
             {"kind": "timer", "timer_id": timer_id},
@@ -1426,19 +825,19 @@ class WaitActivationBuilder:
     @staticmethod
     def _build(
         activation_id: str,
-        source: dict[str, str],
+        source: WaitActivationSource,
         wait_ids: list[str],
-        result: dict[str, str],
-    ) -> dict[str, Any]:
+        result: ArtifactRef,
+    ) -> WaitActivation:
         targets = sorted(set(wait_ids))
         if not activation_id or not targets:
             raise ValueError("wait activation requires an identity and at least one target")
-        activation = {
+        activation: WaitActivation = {
             "activation_version": "telic.wait-activation/1",
             "activation_id": activation_id,
             "source": source,
             "wait_ids": targets,
-            "result": dict(result),
+            "result": copy.deepcopy(result),
         }
         try:
             _validate_wait_activation_response(activation)
@@ -1453,10 +852,10 @@ class DurableControlBuilder:
     @staticmethod
     def start_run(
         run_id: str,
-        candidate: dict[str, Any],
+        candidate: PlanCandidate,
         input_value: Json,
         execution: ExecutionClaimRequest,
-    ) -> DurableCommand:
+    ) -> StartRunCommand:
         DurableControlBuilder._identity("Run", run_id)
         DurableControlBuilder._execution(execution)
         return {
@@ -1469,7 +868,7 @@ class DurableControlBuilder:
         }
 
     @staticmethod
-    def resume_run(run_id: str, execution: ExecutionClaimRequest) -> DurableCommand:
+    def resume_run(run_id: str, execution: ExecutionClaimRequest) -> ResumeRunCommand:
         DurableControlBuilder._identity("Run", run_id)
         DurableControlBuilder._execution(execution)
         return {
@@ -1482,7 +881,7 @@ class DurableControlBuilder:
     @staticmethod
     def takeover_run(
         run_id: str, expected_fence: int, execution: ExecutionClaimRequest
-    ) -> DurableCommand:
+    ) -> TakeoverRunCommand:
         DurableControlBuilder._identity("Run", run_id)
         DurableControlBuilder._execution(execution)
         if (
@@ -1503,7 +902,7 @@ class DurableControlBuilder:
     @staticmethod
     def activate_signal(
         activation_id: str, key: str, wait_ids: list[str], value: Json
-    ) -> DurableCommand:
+    ) -> ActivateWaitCommand:
         return DurableControlBuilder._activate(
             activation_id, {"kind": "signal", "key": key}, wait_ids, value
         )
@@ -1511,7 +910,7 @@ class DurableControlBuilder:
     @staticmethod
     def activate_timer(
         activation_id: str, timer_id: str, wait_id: str, value: Json
-    ) -> DurableCommand:
+    ) -> ActivateWaitCommand:
         return DurableControlBuilder._activate(
             activation_id,
             {"kind": "timer", "timer_id": timer_id},
@@ -1520,7 +919,7 @@ class DurableControlBuilder:
         )
 
     @staticmethod
-    def release_effect(intent_id: str, execution: ExecutionClaimRequest) -> DurableCommand:
+    def release_effect(intent_id: str, execution: ExecutionClaimRequest) -> ReleaseEffectCommand:
         if not _is_sha256_id(intent_id):
             raise ValueError("effect intent must be a lowercase SHA-256 content ID")
         DurableControlBuilder._execution(execution)
@@ -1540,9 +939,9 @@ class DurableControlBuilder:
         occurrence_binding: str,
         claim_owner: str,
         claim_epoch: int,
-        resolution: Literal["resolved_applied", "resolved_not_applied"],
+        resolution: EffectResolution,
         value: Json,
-    ) -> DurableCommand:
+    ) -> ResolveEffectDurableCommand:
         for label, identity in (
             ("resolution", resolution_id),
             ("Run", run_id),
@@ -1583,7 +982,7 @@ class DurableControlBuilder:
         }
 
     @staticmethod
-    def cancel_run(cancellation_id: str, run_id: str, reason: Json) -> DurableCommand:
+    def cancel_run(cancellation_id: str, run_id: str, reason: Json) -> CancelRunCommand:
         DurableControlBuilder._identity("cancellation", cancellation_id)
         DurableControlBuilder._identity("Run", run_id)
         return {
@@ -1595,16 +994,19 @@ class DurableControlBuilder:
         }
 
     @staticmethod
-    def run_index_page(options: DurablePageQueryOptions) -> DurableCommand:
+    def run_index_page(options: DurablePageQueryOptions) -> RunIndexPageCommand:
         DurableControlBuilder._page_query("run_index", None, options)
         return {
             "type": "run_index_page",
             "control_version": "telic.durable-control/1",
-            **copy.deepcopy(options),
+            "expected_revision": options["expected_revision"],
+            "cursor": copy.deepcopy(options["cursor"]),
+            "limit": options["limit"],
+            "max_canonical_bytes": options["max_canonical_bytes"],
         }
 
     @staticmethod
-    def run_current(run_id: str, expected_revision: str | None) -> DurableCommand:
+    def run_current(run_id: str, expected_revision: str | None) -> RunCurrentCommand:
         DurableControlBuilder._identity("Run", run_id)
         DurableControlBuilder._expected_revision(expected_revision)
         return {
@@ -1617,37 +1019,43 @@ class DurableControlBuilder:
     @staticmethod
     def run_wait_page(
         run_id: str, options: DurablePageQueryOptions
-    ) -> DurableCommand:
-        return DurableControlBuilder._run_page(
-            "run_wait_page", "run_waits", run_id, options
+    ) -> RunWaitPageCommand:
+        return cast(
+            RunWaitPageCommand,
+            DurableControlBuilder._run_page("run_wait_page", "run_waits", run_id, options),
         )
 
     @staticmethod
     def run_effect_page(
         run_id: str, options: DurablePageQueryOptions
-    ) -> DurableCommand:
-        return DurableControlBuilder._run_page(
-            "run_effect_page", "run_effects", run_id, options
+    ) -> RunEffectPageCommand:
+        return cast(
+            RunEffectPageCommand,
+            DurableControlBuilder._run_page("run_effect_page", "run_effects", run_id, options),
         )
 
     @staticmethod
     def run_occurrence_page(
         run_id: str, options: DurablePageQueryOptions
-    ) -> DurableCommand:
-        return DurableControlBuilder._run_page(
-            "run_occurrence_page", "run_occurrences", run_id, options
+    ) -> RunOccurrencePageCommand:
+        return cast(
+            RunOccurrencePageCommand,
+            DurableControlBuilder._run_page(
+                "run_occurrence_page", "run_occurrences", run_id, options
+            ),
         )
 
     @staticmethod
     def run_attempt_page(
         run_id: str, options: DurablePageQueryOptions
-    ) -> DurableCommand:
-        return DurableControlBuilder._run_page(
-            "run_attempt_page", "run_attempts", run_id, options
+    ) -> RunAttemptPageCommand:
+        return cast(
+            RunAttemptPageCommand,
+            DurableControlBuilder._run_page("run_attempt_page", "run_attempts", run_id, options),
         )
 
     @staticmethod
-    def run_item(query: DurableRunItemQuery) -> DurableCommand:
+    def run_item(query: DurableRunItemQuery) -> RunItemCommand:
         if set(query) != {
             "run_id", "expected_revision", "selector", "max_canonical_bytes"
         }:
@@ -1665,25 +1073,28 @@ class DurableControlBuilder:
         return {
             "type": "run_item",
             "control_version": "telic.durable-control/1",
-            **copy.deepcopy(query),
+            "run_id": query["run_id"],
+            "expected_revision": query["expected_revision"],
+            "selector": copy.deepcopy(query["selector"]),
+            "max_canonical_bytes": query["max_canonical_bytes"],
         }
 
     @staticmethod
     def _activate(
         activation_id: str,
-        source: dict[str, str],
+        source: WaitActivationSource,
         wait_ids: list[str],
         value: Json,
-    ) -> DurableCommand:
+    ) -> ActivateWaitCommand:
         DurableControlBuilder._identity("activation", activation_id)
         targets = sorted(set(wait_ids))
         if not targets or any(not _is_sha256_id(target) for target in targets):
             raise ValueError("durable activation requires at least one wait identity")
-        command = {
+        command: ActivateWaitCommand = {
             "type": "activate_wait",
             "control_version": "telic.durable-control/1",
             "activation_id": activation_id,
-            "source": dict(source),
+            "source": copy.deepcopy(source),
             "wait_ids": targets,
             "value": copy.deepcopy(value),
         }
@@ -1749,12 +1160,18 @@ class DurableControlBuilder:
     ) -> DurableCommand:
         DurableControlBuilder._identity("Run", run_id)
         DurableControlBuilder._page_query(query_kind, run_id, options)
-        return {
-            "type": command_type,
-            "control_version": "telic.durable-control/1",
-            "run_id": run_id,
-            **copy.deepcopy(options),
-        }
+        return cast(
+            DurableCommand,
+            {
+                "type": command_type,
+                "control_version": "telic.durable-control/1",
+                "run_id": run_id,
+                "expected_revision": options["expected_revision"],
+                "cursor": copy.deepcopy(options["cursor"]),
+                "limit": options["limit"],
+                "max_canonical_bytes": options["max_canonical_bytes"],
+            },
+        )
 
     @staticmethod
     def _execution(value: ExecutionClaimRequest) -> None:
@@ -1790,16 +1207,26 @@ class EvolutionControlBuilder:
     """Build closed idempotent M4 commands without reducing state locally."""
 
     @staticmethod
-    def apply_patch(command_id: str, patch: dict[str, Any]) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id, {"operation": "apply_patch", "patch": patch}
-        )
+    def apply_patch(command_id: str, patch: PlanPatch) -> ApplyPatchEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "apply_patch",
+            "patch": copy.deepcopy(patch),
+        }
 
     @staticmethod
-    def set_rollout(command_id: str, decision: RolloutDecision) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id, {"operation": "set_rollout", "decision": decision}
-        )
+    def set_rollout(command_id: str, decision: RolloutDecision) -> SetRolloutEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "set_rollout",
+            "decision": copy.deepcopy(decision),
+        }
 
     @staticmethod
     def select_occurrence(
@@ -1807,71 +1234,82 @@ class EvolutionControlBuilder:
         occurrence_id: str,
         selection_id: str,
         execution_binding: ArtifactRef,
-    ) -> EvolutionCommand:
+    ) -> SelectOccurrenceEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
         if not occurrence_id or not selection_id:
             raise ValueError(
                 "evolution selection requires occurrence and selection identities"
             )
-        return EvolutionControlBuilder._build(
-            command_id,
-            {
-                "operation": "select_occurrence",
-                "occurrence_id": occurrence_id,
-                "selection_id": selection_id,
-                "execution_binding": execution_binding,
-            },
-        )
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "select_occurrence",
+            "occurrence_id": occurrence_id,
+            "selection_id": selection_id,
+            "execution_binding": copy.deepcopy(execution_binding),
+        }
 
     @staticmethod
-    def migrate(command_id: str, request: MigrationRequest) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id, {"operation": "migrate", "request": request}
-        )
-
-    @staticmethod
-    def restart_under_new_plan(
-        command_id: str, request: RestartRequest
-    ) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id,
-            {"operation": "restart_under_new_plan", "request": request},
-        )
-
-    @staticmethod
-    def shadow(command_id: str, request: ShadowRequest) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id, {"operation": "shadow", "request": request}
-        )
-
-    @staticmethod
-    def observe(command_id: str, observation: RolloutObservation) -> EvolutionCommand:
-        return EvolutionControlBuilder._build(
-            command_id, {"operation": "observe", "observation": observation}
-        )
-
-    @staticmethod
-    def apply_gate(
-        command_id: str, gate: RolloutGate, next_decision_id: str
-    ) -> EvolutionCommand:
-        if not next_decision_id:
-            raise ValueError("evolution gate requires a next decision identity")
-        return EvolutionControlBuilder._build(
-            command_id,
-            {
-                "operation": "apply_gate",
-                "gate": gate,
-                "next_decision_id": next_decision_id,
-            },
-        )
-
-    @staticmethod
-    def _build(command_id: str, operation: dict[str, Any]) -> EvolutionCommand:
+    def migrate(command_id: str, request: MigrationRequest) -> MigrateEvolutionCommand:
         if not command_id:
             raise ValueError("evolution control requires a command identity")
         return {
             "control_version": "telic.evolution-control/1",
             "command_id": command_id,
-            **copy.deepcopy(operation),
+            "operation": "migrate",
+            "request": copy.deepcopy(request),
+        }
+
+    @staticmethod
+    def restart_under_new_plan(
+        command_id: str, request: RestartRequest
+    ) -> RestartUnderNewPlanEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "restart_under_new_plan",
+            "request": copy.deepcopy(request),
+        }
+
+    @staticmethod
+    def shadow(command_id: str, request: ShadowRequest) -> ShadowEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "shadow",
+            "request": copy.deepcopy(request),
+        }
+
+    @staticmethod
+    def observe(command_id: str, observation: RolloutObservation) -> ObserveEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "observe",
+            "observation": copy.deepcopy(observation),
+        }
+
+    @staticmethod
+    def apply_gate(
+        command_id: str, gate: RolloutGate, next_decision_id: str
+    ) -> ApplyGateEvolutionCommand:
+        if not command_id:
+            raise ValueError("evolution control requires a command identity")
+        if not next_decision_id:
+            raise ValueError("evolution gate requires a next decision identity")
+        return {
+            "control_version": "telic.evolution-control/1",
+            "command_id": command_id,
+            "operation": "apply_gate",
+            "gate": copy.deepcopy(gate),
+            "next_decision_id": next_decision_id,
         }
 
 
@@ -1882,63 +1320,62 @@ class LiveEvolutionControlBuilder:
     def publish_definition(
         command_id: str,
         logical_ref: str,
-        definition: dict[str, Any],
-        references: list[dict[str, Any]],
-    ) -> LiveEvolutionCommand:
-        return LiveEvolutionControlBuilder._build(
-            command_id,
-            {
-                "operation": "publish_definition",
-                "logical_ref": logical_ref,
-                "definition": definition,
-                "references": references,
-            },
-        )
+        definition: Definition,
+        references: list[SubflowReference],
+    ) -> PublishDefinitionLiveCommand:
+        if not command_id:
+            raise ValueError("live-evolution control requires a command identity")
+        return {
+            "control_version": "telic.live-evolution-control/1",
+            "command_id": command_id,
+            "operation": "publish_definition",
+            "logical_ref": logical_ref,
+            "definition": copy.deepcopy(definition),
+            "references": copy.deepcopy(references),
+        }
 
     @staticmethod
     def register_template(
-        command_id: str, template: dict[str, Any]
-    ) -> LiveEvolutionCommand:
-        return LiveEvolutionControlBuilder._build(
-            command_id, {"operation": "register_template", "template": template}
-        )
+        command_id: str, template: PlanTemplate
+    ) -> RegisterTemplateLiveCommand:
+        if not command_id:
+            raise ValueError("live-evolution control requires a command identity")
+        return {
+            "control_version": "telic.live-evolution-control/1",
+            "command_id": command_id,
+            "operation": "register_template",
+            "template": copy.deepcopy(template),
+        }
 
     @staticmethod
     def publish_and_relink(
-        command_id: str, publication: dict[str, Any]
-    ) -> LiveEvolutionCommand:
-        return LiveEvolutionControlBuilder._build(
-            command_id,
-            {"operation": "publish_and_relink", "publication": publication},
-        )
+        command_id: str, publication: LivePublicationCommand
+    ) -> PublishAndRelinkLiveCommand:
+        if not command_id:
+            raise ValueError("live-evolution control requires a command identity")
+        return {
+            "control_version": "telic.live-evolution-control/1",
+            "command_id": command_id,
+            "operation": "publish_and_relink",
+            "publication": copy.deepcopy(publication),
+        }
 
     @staticmethod
     def apply(
         command_id: str,
         template_id: str,
         command: EvolutionCommand,
-    ) -> LiveEvolutionCommand:
-        if not template_id:
-            raise ValueError("live evolution requires a template identity")
-        return LiveEvolutionControlBuilder._build(
-            command_id,
-            {
-                "operation": "apply",
-                "template_id": template_id,
-                "command": command,
-            },
-        )
-
-    @staticmethod
-    def _build(
-        command_id: str, operation: dict[str, Any]
-    ) -> LiveEvolutionCommand:
+    ) -> ApplyLiveCommand:
         if not command_id:
             raise ValueError("live-evolution control requires a command identity")
+        if not template_id:
+            raise ValueError("live evolution requires a template identity")
         return {
             "control_version": "telic.live-evolution-control/1",
             "command_id": command_id,
-            **copy.deepcopy(operation),
+            "operation": "apply",
+            "template_id": template_id,
+            "command": copy.deepcopy(command),
         }
 
 
@@ -1957,16 +1394,23 @@ def _validate_builder_clock(clock: ClockObservationRef) -> None:
         raise ValueError("virtual control requires an issued Clock observation reference") from error
 
 
+def _lookup_str[V](table: dict[str, V], key: object) -> V | None:
+    return table.get(key) if isinstance(key, str) else None
+
+
 def _validate_builder_park_reason(value: object) -> None:
     if not isinstance(value, dict):
         raise ValueError("virtual park reason is not an object")
-    expected = {
-        "wait": {"kind", "key"},
-        "dependency": {"kind", "work_id"},
-        "budget": {"kind", "account"},
-        "capability": {"kind", "capability"},
-        "backpressure": {"kind", "domain"},
-    }.get(value.get("kind"))
+    expected = _lookup_str(
+        {
+            "wait": {"kind", "key"},
+            "dependency": {"kind", "work_id"},
+            "budget": {"kind", "account"},
+            "capability": {"kind", "capability"},
+            "backpressure": {"kind", "domain"},
+        },
+        value.get("kind"),
+    )
     if expected is None or set(value) != expected:
         raise ValueError("virtual park reason is not closed")
     identity = next(member for member in expected if member != "kind")
@@ -1980,13 +1424,16 @@ def _validate_builder_work_resolution(
     if not isinstance(value, dict):
         raise ValueError("virtual work resolution is not an object")
     kind = value.get("resolution")
-    expected = {
-        "succeeded": {"resolution", "result"},
-        "retry": {"resolution", "error", "next_reason"},
-        "parked": {"resolution", "reason"},
-        "failed": {"resolution", "error"},
-        "cancelled": {"resolution", "reason"},
-    }.get(kind)
+    expected = _lookup_str(
+        {
+            "succeeded": {"resolution", "result"},
+            "retry": {"resolution", "error", "next_reason"},
+            "parked": {"resolution", "reason"},
+            "failed": {"resolution", "error"},
+            "cancelled": {"resolution", "reason"},
+        },
+        kind,
+    )
     if expected is None or set(value) != expected:
         raise ValueError("virtual work resolution is not closed")
     if recovery and kind not in {"retry", "failed", "cancelled"}:
@@ -2030,7 +1477,7 @@ class VirtualWorkControlBuilder:
             epoch,
             expected_lease_epoch,
             clock,
-            {"resolution": "succeeded", "result": dict(result)},
+            {"resolution": "succeeded", "result": copy.deepcopy(result)},
         )
 
     @staticmethod
@@ -2053,8 +1500,8 @@ class VirtualWorkControlBuilder:
             clock,
             {
                 "resolution": "retry",
-                "error": dict(error),
-                "next_reason": dict(next_reason) if next_reason is not None else None,
+                "error": copy.deepcopy(error),
+                "next_reason": copy.deepcopy(next_reason) if next_reason is not None else None,
             },
         )
 
@@ -2075,7 +1522,7 @@ class VirtualWorkControlBuilder:
             epoch,
             expected_lease_epoch,
             clock,
-            {"resolution": "failed", "error": dict(error)},
+            {"resolution": "failed", "error": copy.deepcopy(error)},
         )
 
     @staticmethod
@@ -2088,6 +1535,10 @@ class VirtualWorkControlBuilder:
         clock: ClockObservationRef,
         reason: ParkReason,
     ) -> WorkResolutionCommand:
+        resolution: ParkedWorkResolution = {
+            "resolution": "parked",
+            "reason": copy.deepcopy(reason),
+        }
         return VirtualWorkControlBuilder._build(
             command_id,
             work_id,
@@ -2095,7 +1546,7 @@ class VirtualWorkControlBuilder:
             epoch,
             expected_lease_epoch,
             clock,
-            {"resolution": "parked", "reason": dict(reason)},
+            resolution,
         )
 
     @staticmethod
@@ -2108,6 +1559,10 @@ class VirtualWorkControlBuilder:
         clock: ClockObservationRef,
         reason: ArtifactRef,
     ) -> WorkResolutionCommand:
+        resolution: CancelledWorkResolution = {
+            "resolution": "cancelled",
+            "reason": copy.deepcopy(reason),
+        }
         return VirtualWorkControlBuilder._build(
             command_id,
             work_id,
@@ -2115,7 +1570,7 @@ class VirtualWorkControlBuilder:
             epoch,
             expected_lease_epoch,
             clock,
-            {"resolution": "cancelled", "reason": dict(reason)},
+            resolution,
         )
 
     @staticmethod
@@ -2170,7 +1625,7 @@ class VirtualWorkControlBuilder:
             "work_ids": works,
             "occurrence_ids": occurrences,
             "archived_command_ids": commands,
-            "archive": dict(archive),
+            "archive": copy.deepcopy(archive),
         }
 
     @staticmethod
@@ -2221,7 +1676,7 @@ class VirtualWorkControlBuilder:
             "owner": owner,
             "epoch": epoch,
             "expected_lease_epoch": expected_lease_epoch,
-            "clock": dict(clock),
+            "clock": copy.deepcopy(clock),
             "resolution": copy.deepcopy(resolution),
         }
 
@@ -2266,9 +1721,9 @@ class VirtualSchedulingControlBuilder:
             "command_id": command_id,
             "owner": owner,
             "slot_id": slot_id,
-            "execution_binding": dict(execution_binding),
+            "execution_binding": copy.deepcopy(execution_binding),
             "capabilities": normalized,
-            "clock": dict(clock),
+            "clock": copy.deepcopy(clock),
             "lease_ttl": lease_ttl,
         }
 
@@ -2302,7 +1757,7 @@ class VirtualSchedulingControlBuilder:
             "owner": owner,
             "epoch": epoch,
             "expected_lease_epoch": expected_lease_epoch,
-            "clock": dict(clock),
+            "clock": copy.deepcopy(clock),
             "lease_ttl": lease_ttl,
         }
 
@@ -2314,7 +1769,7 @@ class VirtualSchedulingControlBuilder:
         expected_epoch: int,
         expected_lease_epoch: int,
         clock: ClockObservationRef,
-        resolution: WorkResolution,
+        resolution: RecoveryWorkResolution,
     ) -> VirtualRecoveryCommand:
         """Build one explicit expired-claim recovery command."""
         if (
@@ -2336,7 +1791,7 @@ class VirtualSchedulingControlBuilder:
             "expected_owner": expected_owner,
             "expected_epoch": expected_epoch,
             "expected_lease_epoch": expected_lease_epoch,
-            "clock": dict(clock),
+            "clock": copy.deepcopy(clock),
             "resolution": copy.deepcopy(resolution),
         }
 
@@ -2406,7 +1861,7 @@ def _exchange_engine(
     transport_request = copy.deepcopy(custom_request)
     correlation_request = custom_request
     try:
-        success = transport.exchange(transport_request)
+        success = transport.exchange(cast(EngineRequest, transport_request))
     except Exception as error:
         raise _transport_invocation_error(wire_request, error) from error
     try:
@@ -2421,39 +1876,42 @@ def _exchange_engine(
                 "invalid_engine_response",
                 "custom Engine success did not echo the complete accepted request",
             )
-        response = success["response"]
-        _validate_engine_response_payload_bound(correlation_request, response)
-        _validate_success_response(response)
-        expected_type = {
-            "seal": "sealed",
-            "seal_resource": "sealed_resource",
-            "verify_wait_activation": "verified_wait_activation",
-            "verify_durable_command": "verified_durable_command",
-            "observe_clock": "clock_observed",
-            "verify_evolution_command": "verified_evolution_command",
-            "verify_live_evolution_command": "verified_live_evolution_command",
-            "run": "execution_boundary",
-            "execute_durable": "durable_executed",
-            "execute_live_evolution": "live_evolution_executed",
-        }.get(correlation_request.get("type"))
-        if response.get("type") != expected_type:
+        response_raw: dict[str, Any] = cast(dict[str, Any], success["response"])
+        _validate_engine_response_payload_bound(correlation_request, response_raw)
+        _validate_success_response(response_raw)
+        expected_type = _lookup_str(
+            {
+                "seal": "sealed",
+                "seal_resource": "sealed_resource",
+                "verify_wait_activation": "verified_wait_activation",
+                "verify_durable_command": "verified_durable_command",
+                "observe_clock": "clock_observed",
+                "verify_evolution_command": "verified_evolution_command",
+                "verify_live_evolution_command": "verified_live_evolution_command",
+                "run": "execution_boundary",
+                "execute_durable": "durable_executed",
+                "execute_live_evolution": "live_evolution_executed",
+            },
+            correlation_request.get("type"),
+        )
+        if response_raw.get("type") != expected_type:
             raise _transport_error(
                 "invalid_engine_response", "Engine success type does not match its request"
             )
         _validate_success_response_for_request(
             correlation_request,
-            response,
+            response_raw,
             expected_start_plan_id=expected_start_plan_id,
         )
         if correlation_request.get("type") == "execute_live_evolution":
             _validate_evolution_commit_for_request(
                 correlation_request["evolution_id"],
                 correlation_request["command"],
-                response["commit"],
+                response_raw["commit"],
                 expected_patch_plan_id=expected_patch_plan_id,
             )
         validated_response = cast(
-            dict[str, Any], _unbox_exact_fractions(response)
+            dict[str, Any], _unbox_exact_fractions(response_raw)
         )
     except Exception as error:
         raise _response_loss_error(wire_request, "invalid_engine_response") from error
@@ -2478,7 +1936,7 @@ class CliEngine:
         self.timeout_seconds = timeout_seconds
         self.cancellation = cancellation
 
-    def seal(self, candidate: dict[str, Any]) -> dict[str, Any]:
+    def seal(self, candidate: PlanCandidate) -> SealedPlan:
         try:
             candidate_snapshot = _strict_json_loads(
                 json.dumps(candidate, separators=(",", ":"), allow_nan=False)
@@ -2501,23 +1959,23 @@ class CliEngine:
                 "invalid_engine_response",
                 "sealed Plan does not match the requested candidate",
             )
-        return plan
+        return cast(SealedPlan, plan)
 
-    def seal_resource(self, candidate: dict[str, Any]) -> dict[str, Any]:
+    def seal_resource(self, candidate: ResourceCandidate) -> ResourceHandle:
         """Validate and seal a Resource Candidate with the Rust engine."""
         response = _exchange_engine(self, {"type": "seal_resource", "candidate": candidate})
         if response.get("type") != "sealed_resource":
             raise _unexpected_response("sealed_resource", response)
-        return response["resource"]
+        return cast(ResourceHandle, response["resource"])
 
-    def verify_wait_activation(self, activation: dict[str, Any]) -> dict[str, Any]:
+    def verify_wait_activation(self, activation: WaitActivation) -> WaitActivation:
         """Validate an identified signal or timer delivery with the Rust engine."""
         response = _exchange_engine(self,
             {"type": "verify_wait_activation", "activation": activation}
         )
         if response.get("type") != "verified_wait_activation":
             raise _unexpected_response("verified_wait_activation", response)
-        return response["activation"]
+        return cast(WaitActivation, response["activation"])
 
     def verify_durable_command(self, command: DurableCommand) -> DurableCommand:
         """Validate one closed M1 control envelope with the Rust engine."""
@@ -2526,7 +1984,7 @@ class CliEngine:
         )
         if response.get("type") != "verified_durable_command":
             raise _unexpected_response("verified_durable_command", response)
-        return response["command"]
+        return cast(DurableCommand, response["command"])
 
     def observe_clock(
         self, target: EngineClockTarget, run_id: str
@@ -2551,7 +2009,7 @@ class CliEngine:
         )
         if response.get("type") != "clock_observed":
             raise _unexpected_response("clock_observed", response)
-        return response["result"]
+        return cast(ClockObservationResult, response["result"])
 
     def verify_evolution_command(self, command: EvolutionCommand) -> EvolutionCommand:
         """Validate one closed M4 control envelope with the Rust engine."""
@@ -2560,7 +2018,7 @@ class CliEngine:
         )
         if response.get("type") != "verified_evolution_command":
             raise _unexpected_response("verified_evolution_command", response)
-        return response["command"]
+        return cast(EvolutionCommand, response["command"])
 
     def verify_live_evolution_command(
         self, command: LiveEvolutionCommand
@@ -2571,13 +2029,13 @@ class CliEngine:
         )
         if response.get("type") != "verified_live_evolution_command":
             raise _unexpected_response("verified_live_evolution_command", response)
-        return response["command"]
+        return cast(LiveEvolutionCommand, response["command"])
 
     def execute_durable(
         self,
         target: EngineDurableTarget,
         command: DurableCommand,
-    ) -> dict[str, Any]:
+    ) -> DurableResponse:
         """Execute one closed stateful command against a durable Rust domain."""
         try:
             _validate_json_value(target)
@@ -2603,7 +2061,7 @@ class CliEngine:
         )
         if response.get("type") != "durable_executed":
             raise _unexpected_response("durable_executed", response)
-        return response["response"]
+        return cast(DurableResponse, response["response"])
 
     def execute_live_evolution(
         self,
@@ -2649,11 +2107,11 @@ class CliEngine:
             != expected_patch_plan_id
         ):
             raise _response_loss_error(request, "invalid_engine_response")
-        return commit
+        return cast(EvolutionCommit, commit)
 
     def run(
         self,
-        plan: dict[str, Any],
+        plan: SealedPlan,
         input_value: Json,
         plugin: EnginePluginTarget,
         run_id: str,
@@ -2697,7 +2155,7 @@ class CliEngine:
         )
         if response.get("type") != "execution_boundary":
             raise _unexpected_response("execution_boundary", response)
-        return response["execution"]
+        return cast(ExecutionOutcome, response["execution"])
 
     def _exchange_wire(self, request: dict[str, Any]) -> EngineTransportSuccess:
         if (
@@ -2769,16 +2227,17 @@ class CliEngine:
         def close_stream(name: str) -> None:
             if name not in open_streams:
                 return
-            stream = {
+            stream_obj = {
                 "stdin": process.stdin,
                 "stdout": process.stdout,
                 "stderr": process.stderr,
             }[name]
+            assert stream_obj is not None
             try:
-                selector.unregister(stream)
+                selector.unregister(stream_obj)
             except (KeyError, ValueError):
                 pass
-            stream.close()
+            stream_obj.close()
             open_streams.remove(name)
 
         try:
@@ -2800,10 +2259,11 @@ class CliEngine:
                 remaining = max(0.0, deadline - time.monotonic())
                 for key, _ in selector.select(min(0.01, remaining)):
                     name = cast(str, key.data)
-                    stream = key.fileobj
+                    fileobj = key.fileobj
+                    assert not isinstance(fileobj, int)
                     if name == "stdin":
                         try:
-                            written = os.write(stream.fileno(), encoded[input_offset:])
+                            written = os.write(fileobj.fileno(), encoded[input_offset:])
                             if written == 0:
                                 input_failed = True
                                 close_stream("stdin")
@@ -2819,7 +2279,7 @@ class CliEngine:
                                 close_stream("stdin")
                     else:
                         try:
-                            chunk = os.read(stream.fileno(), 64 * 1024)
+                            chunk = os.read(fileobj.fileno(), 64 * 1024)
                         except BlockingIOError:
                             continue
                         except OSError as error:
@@ -2936,10 +2396,10 @@ class CliEngine:
             "response": response,
         }
 
-    def exchange(self, request: dict[str, Any]) -> EngineTransportSuccess:
+    def exchange(self, request: EngineRequest) -> EngineTransportSuccess:
         return cast(
             EngineTransportSuccess,
-            _unbox_exact_fractions(self._exchange_wire(request)),
+            _unbox_exact_fractions(self._exchange_wire(cast(dict[str, Any], request))),
         )
 
 
@@ -3004,15 +2464,18 @@ class DurableEngine:
     def start(
         self,
         run_id: str,
-        candidate: dict[str, Any],
+        candidate: PlanCandidate,
         input_value: Json,
         execution: ExecutionClaimRequest,
-    ) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    ) -> DurableBoundary:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.start_run(
                 run_id, candidate, input_value, execution
             )
         ))
+        if response.get("type") != "run_boundary":
+            raise _unexpected_response("run_boundary", response)
+        return cast(DurableBoundary, response["boundary"])
 
     def observe_clock(self, run_id: str) -> ClockObservationRef:
         if self.clock is None:
@@ -3042,15 +2505,17 @@ class DurableEngine:
         response = _exchange_engine(self.transport, request)
         if response.get("type") != "clock_observed":
             raise _response_loss_error(request, "invalid_engine_response")
-        return response["result"]["observation"]
+        return cast(ClockObservationRef, response["result"]["observation"])
 
-    def run_index_page(self, options: DurablePageQueryOptions) -> DurableQueryPage:
+    def run_index_page(
+        self, options: DurablePageQueryOptions
+    ) -> DurableQueryPage[DurableRunIndexSummary]:
         response = self._submit(self._build_command(
             lambda: DurableControlBuilder.run_index_page(options)
         ))
         if response.get("type") != "run_index_page":
             raise _unexpected_response("run_index_page", response)
-        return response["page"]
+        return cast(DurableQueryPage[DurableRunIndexSummary], response["page"])
 
     def run_current(
         self, run_id: str, expected_revision: str | None
@@ -3064,65 +2529,83 @@ class DurableEngine:
 
     def run_wait_page(
         self, run_id: str, options: DurablePageQueryOptions
-    ) -> DurableQueryPage:
-        return self._run_page(
-            "run_wait_page",
-            self._build_command(
-                lambda: DurableControlBuilder.run_wait_page(run_id, options)
+    ) -> DurableQueryPage[DurableWaitSummary]:
+        return cast(
+            DurableQueryPage[DurableWaitSummary],
+            self._run_page(
+                "run_wait_page",
+                self._build_command(
+                    lambda: DurableControlBuilder.run_wait_page(run_id, options)
+                ),
             ),
         )
 
     def run_effect_page(
         self, run_id: str, options: DurablePageQueryOptions
-    ) -> DurableQueryPage:
-        return self._run_page(
-            "run_effect_page",
-            self._build_command(
-                lambda: DurableControlBuilder.run_effect_page(run_id, options)
+    ) -> DurableQueryPage[DurableEffectSummary]:
+        return cast(
+            DurableQueryPage[DurableEffectSummary],
+            self._run_page(
+                "run_effect_page",
+                self._build_command(
+                    lambda: DurableControlBuilder.run_effect_page(run_id, options)
+                ),
             ),
         )
 
     def run_occurrence_page(
         self, run_id: str, options: DurablePageQueryOptions
-    ) -> DurableQueryPage:
-        return self._run_page(
-            "run_occurrence_page",
-            self._build_command(
-                lambda: DurableControlBuilder.run_occurrence_page(run_id, options)
+    ) -> DurableQueryPage[DurableOccurrenceSummary]:
+        return cast(
+            DurableQueryPage[DurableOccurrenceSummary],
+            self._run_page(
+                "run_occurrence_page",
+                self._build_command(
+                    lambda: DurableControlBuilder.run_occurrence_page(run_id, options)
+                ),
             ),
         )
 
     def run_attempt_page(
         self, run_id: str, options: DurablePageQueryOptions
-    ) -> DurableQueryPage:
-        return self._run_page(
-            "run_attempt_page",
-            self._build_command(
-                lambda: DurableControlBuilder.run_attempt_page(run_id, options)
+    ) -> DurableQueryPage[DurableAttemptSummary]:
+        return cast(
+            DurableQueryPage[DurableAttemptSummary],
+            self._run_page(
+                "run_attempt_page",
+                self._build_command(
+                    lambda: DurableControlBuilder.run_attempt_page(run_id, options)
+                ),
             ),
         )
 
-    def run_item(self, query: DurableRunItemQuery) -> dict[str, Any]:
+    def run_item(self, query: DurableRunItemQuery) -> DurableRunItemResponse:
         response = self._submit(self._build_command(
             lambda: DurableControlBuilder.run_item(query)
         ))
         if response.get("type") != "run_item":
             raise _unexpected_response("run_item", response)
-        return response
+        return cast(DurableRunItemResponse, response)
 
-    def resume(self, run_id: str, execution: ExecutionClaimRequest) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    def resume(self, run_id: str, execution: ExecutionClaimRequest) -> DurableBoundary:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.resume_run(run_id, execution)
         ))
+        if response.get("type") != "run_boundary":
+            raise _unexpected_response("run_boundary", response)
+        return cast(DurableBoundary, response["boundary"])
 
     def takeover(
         self, run_id: str, expected_fence: int, execution: ExecutionClaimRequest
-    ) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    ) -> DurableBoundary:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.takeover_run(
                 run_id, expected_fence, execution
             )
         ))
+        if response.get("type") != "run_boundary":
+            raise _unexpected_response("run_boundary", response)
+        return cast(DurableBoundary, response["boundary"])
 
     def signal(
         self,
@@ -3130,17 +2613,23 @@ class DurableEngine:
         key: str,
         wait_ids: list[str],
         value: Json,
-    ) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    ) -> WaitActivationReceipt:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.activate_signal(
                 activation_id, key, wait_ids, value
             )
         ))
+        if response.get("type") != "wait_activated":
+            raise _unexpected_response("wait_activated", response)
+        return cast(WaitActivationReceipt, response["receipt"])
 
-    def release(self, intent_id: str, execution: ExecutionClaimRequest) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    def release(self, intent_id: str, execution: ExecutionClaimRequest) -> DurableBoundary:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.release_effect(intent_id, execution)
         ))
+        if response.get("type") != "run_boundary":
+            raise _unexpected_response("run_boundary", response)
+        return cast(DurableBoundary, response["boundary"])
 
     def resolve_effect(
         self,
@@ -3151,10 +2640,10 @@ class DurableEngine:
         occurrence_binding: str,
         claim_owner: str,
         claim_epoch: int,
-        resolution: Literal["resolved_applied", "resolved_not_applied"],
+        resolution: EffectResolution,
         value: Json,
-    ) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    ) -> EffectResolutionReceipt:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.resolve_effect(
                 resolution_id,
                 run_id,
@@ -3167,13 +2656,19 @@ class DurableEngine:
                 value,
             )
         ))
+        if response.get("type") != "effect_resolved":
+            raise _unexpected_response("effect_resolved", response)
+        return cast(EffectResolutionReceipt, response["receipt"])
 
-    def cancel(self, cancellation_id: str, run_id: str, reason: Json) -> dict[str, Any]:
-        return self._submit(self._build_command(
+    def cancel(self, cancellation_id: str, run_id: str, reason: Json) -> RunCancellationReceipt:
+        response = self._submit(self._build_command(
             lambda: DurableControlBuilder.cancel_run(
                 cancellation_id, run_id, reason
             )
         ))
+        if response.get("type") != "run_cancelled":
+            raise _unexpected_response("run_cancelled", response)
+        return cast(RunCancellationReceipt, response["receipt"])
 
     def evolve(self, command: LiveEvolutionCommand) -> EvolutionCommit:
         try:
@@ -3181,17 +2676,18 @@ class DurableEngine:
             _validate_live_identity(self.evolution_id, "evolution")
             _validate_live_evolution_command(command)
             command_snapshot = copy.deepcopy(command)
-            operation = (
-                command_snapshot["command"]["operation"]
-                if command_snapshot["operation"] == "apply"
+            operation: str | None = None
+            target_plan: str | None = None
+            if command_snapshot["operation"] == "apply":
+                inner_cmd = command_snapshot["command"]
+                operation = inner_cmd["operation"]
+                if inner_cmd["operation"] == "migrate":
+                    target_plan = inner_cmd["request"]["to_plan"]
+            target_execution = (
+                self.target_execution_bindings.get(target_plan)
+                if target_plan is not None
                 else None
             )
-            target_plan = (
-                command_snapshot["command"]["request"]["to_plan"]
-                if operation == "migrate"
-                else None
-            )
-            target_execution = self.target_execution_bindings.get(target_plan)
             selected_target_executions = (
                 {target_plan: copy.deepcopy(target_execution)}
                 if target_plan is not None and target_execution is not None
@@ -3209,7 +2705,7 @@ class DurableEngine:
             }
             _validate_json_value(target)
             _validate_engine_evolution_target(target, command_snapshot)
-            request = {
+            request: dict[str, Any] = {
                 "type": "execute_live_evolution",
                 "target": copy.deepcopy(target),
                 "evolution_id": self.evolution_id,
@@ -3228,13 +2724,13 @@ class DurableEngine:
             ) from error
         expected_patch_plan_id: str | None = None
         if (
-            request["command"]["operation"] == "apply"
-            and request["command"]["command"]["operation"] == "apply_patch"
+            command_snapshot["operation"] == "apply"
+            and command_snapshot["command"]["operation"] == "apply_patch"
         ):
-            seal_request = {
+            seal_request: dict[str, Any] = {
                 "type": "seal",
                 "candidate": copy.deepcopy(
-                    request["command"]["command"]["patch"]["target"]
+                    command_snapshot["command"]["patch"]["target"]
                 ),
             }
             _snapshot_engine_request(seal_request)
@@ -3274,7 +2770,7 @@ class DurableEngine:
                 target["clock"] = self.clock
             _validate_json_value(target)
             _validate_engine_durable_target(target, command)
-            request = {
+            request: dict[str, Any] = {
                 "type": "execute_durable",
                 "target": copy.deepcopy(target),
                 "command": copy.deepcopy(command),
@@ -3291,10 +2787,10 @@ class DurableEngine:
                 "durable request failed local validation",
             ) from error
         expected_start_plan_id: str | None = None
-        if request["command"]["type"] == "start_run":
-            seal_request = {
+        if command["type"] == "start_run":
+            seal_request: dict[str, Any] = {
                 "type": "seal",
-                "candidate": copy.deepcopy(request["command"]["candidate"]),
+                "candidate": copy.deepcopy(command["candidate"]),
             }
             _snapshot_engine_request(seal_request)
             sealed_response = _exchange_engine(self.transport, seal_request)
@@ -3319,11 +2815,11 @@ class DurableEngine:
             "run_attempt_page",
         ],
         command: DurableCommand,
-    ) -> DurableQueryPage:
+    ) -> dict[str, Any]:
         response = self._submit(command)
         if response.get("type") != response_type:
             raise _unexpected_response(response_type, response)
-        return response["page"]
+        return cast(dict[str, Any], response["page"])
 
     @staticmethod
     def _build_command(factory: Callable[[], DurableCommand]) -> DurableCommand:
@@ -3468,12 +2964,12 @@ def _wire_json_equal(left: object, right: object, depth: int = 0) -> bool:
         )
     if type(left) is not type(right):
         return False
-    if isinstance(left, list):
+    if isinstance(left, list) and isinstance(right, list):
         return len(left) == len(right) and all(
             _wire_json_equal(member, right[index], depth + 1)
             for index, member in enumerate(left)
         )
-    if isinstance(left, dict):
+    if isinstance(left, dict) and isinstance(right, dict):
         return set(left) == set(right) and all(
             _wire_json_equal(member, right[key], depth + 1)
             for key, member in left.items()
@@ -3662,6 +3158,7 @@ def _unexpected_response(expected: str, response: dict[str, Any]) -> EngineError
 
 def _validate_engine_envelope(envelope: object) -> None:
     _validate_engine_envelope_shape(envelope)
+    assert isinstance(envelope, dict)
     if envelope["outcome"] == "failure":
         _validate_engine_failure(envelope["error"])
     else:
@@ -3759,12 +3256,15 @@ def _validate_success_response_for_request(
                 "sealed Plan does not match the exact candidate",
             )
         return
-    returned_member = {
-        "verify_wait_activation": ("activation", "activation"),
-        "verify_durable_command": ("command", "command"),
-        "verify_evolution_command": ("command", "command"),
-        "verify_live_evolution_command": ("command", "command"),
-    }.get(request_type)
+    returned_member = _lookup_str(
+        {
+            "verify_wait_activation": ("activation", "activation"),
+            "verify_durable_command": ("command", "command"),
+            "verify_evolution_command": ("command", "command"),
+            "verify_live_evolution_command": ("command", "command"),
+        },
+        request_type,
+    )
     if returned_member is not None:
         request_member, response_member = returned_member
         if request_member not in request or not _wire_json_equal(
@@ -3840,12 +3340,15 @@ def _execution_outcome_matches_request(
     status = outcome.get("status")
     if status == "culmination_inconclusive":
         return True
-    payload_name = {
-        "completed": "result",
-        "suspended": "suspension",
-        "release_required": "release",
-        "reconciliation_required": "reconciliation",
-    }.get(status)
+    payload_name = _lookup_str(
+        {
+            "completed": "result",
+            "suspended": "suspension",
+            "release_required": "release",
+            "reconciliation_required": "reconciliation",
+        },
+        status,
+    )
     if payload_name is None:
         return False
     payload = outcome.get(payload_name)
@@ -3911,22 +3414,25 @@ def _durable_response_matches_command(
     if not isinstance(command, dict) or not isinstance(response, dict):
         return False
     command_type = command.get("type")
-    expected_response = {
-        "start_run": "run_boundary",
-        "resume_run": "run_boundary",
-        "takeover_run": "run_boundary",
-        "release_effect": "run_boundary",
-        "resolve_effect": "effect_resolved",
-        "cancel_run": "run_cancelled",
-        "activate_wait": "wait_activated",
-        "run_index_page": "run_index_page",
-        "run_current": "run_current",
-        "run_wait_page": "run_wait_page",
-        "run_effect_page": "run_effect_page",
-        "run_occurrence_page": "run_occurrence_page",
-        "run_attempt_page": "run_attempt_page",
-        "run_item": "run_item",
-    }.get(command_type)
+    expected_response = _lookup_str(
+        {
+            "start_run": "run_boundary",
+            "resume_run": "run_boundary",
+            "takeover_run": "run_boundary",
+            "release_effect": "run_boundary",
+            "resolve_effect": "effect_resolved",
+            "cancel_run": "run_cancelled",
+            "activate_wait": "wait_activated",
+            "run_index_page": "run_index_page",
+            "run_current": "run_current",
+            "run_wait_page": "run_wait_page",
+            "run_effect_page": "run_effect_page",
+            "run_occurrence_page": "run_occurrence_page",
+            "run_attempt_page": "run_attempt_page",
+            "run_item": "run_item",
+        },
+        command_type,
+    )
     if response.get("type") != expected_response:
         return False
     if command_type in {"start_run", "resume_run", "takeover_run"}:
@@ -4054,12 +3560,15 @@ def _durable_query_page_matches_command(
 def _durable_run_item_matches_selector(item: object, selector: object) -> bool:
     if not isinstance(item, dict) or not isinstance(selector, dict):
         return False
-    field = {
-        "wait": ("wait", "wait_id"),
-        "effect": ("effect", "intent_id"),
-        "occurrence": ("occurrence", "occurrence_id"),
-        "attempt": ("attempt", "attempt_id"),
-    }.get(selector.get("kind"))
+    field = _lookup_str(
+        {
+            "wait": ("wait", "wait_id"),
+            "effect": ("effect", "intent_id"),
+            "occurrence": ("occurrence", "occurrence_id"),
+            "attempt": ("attempt", "attempt_id"),
+        },
+        selector.get("kind"),
+    )
     if field is None or item.get("kind") != selector.get("kind"):
         return False
     member = item.get(field[0])
@@ -4330,7 +3839,10 @@ def _validate_wait_activation_response(value: object) -> None:
             "invalid_engine_response", "wait activation result kind is invalid"
         )
     source = activation["source"]
-    expected = {"signal": {"kind", "key"}, "timer": {"kind", "timer_id"}}.get(source.get("kind") if isinstance(source, dict) else None)
+    expected = _lookup_str(
+        {"signal": {"kind", "key"}, "timer": {"kind", "timer_id"}},
+        source.get("kind") if isinstance(source, dict) else None,
+    )
     if expected is None or set(source) != expected:
         raise _transport_error("invalid_engine_response", "wait activation source is not closed")
     source_identity = source["key"] if source["kind"] == "signal" else source["timer_id"]
@@ -4340,7 +3852,7 @@ def _validate_wait_activation_response(value: object) -> None:
 def _validate_durable_command_response(value: object) -> None:
     if not isinstance(value, dict) or value.get("control_version") != "telic.durable-control/1":
         raise _transport_error("invalid_engine_response", "durable command is invalid")
-    expected = {
+    _expected_durable_commands = {
         "start_run": {"type", "control_version", "run_id", "candidate", "input", "execution"},
         "resume_run": {"type", "control_version", "run_id", "execution"},
         "takeover_run": {"type", "control_version", "run_id", "expected_fence", "execution"},
@@ -4379,7 +3891,8 @@ def _validate_durable_command_response(value: object) -> None:
             "type", "control_version", "run_id", "expected_revision", "selector",
             "max_canonical_bytes",
         },
-    }.get(value.get("type"))
+    }
+    expected = _lookup_str(_expected_durable_commands, value.get("type"))
     if expected is None or set(value) != expected:
         raise _transport_error("invalid_engine_response", "durable command is not closed")
     if "run_id" in value:
@@ -4394,10 +3907,13 @@ def _validate_durable_command_response(value: object) -> None:
         for wait_id in value["wait_ids"]:
             _validate_content_id(wait_id, "durable activation target")
         source = value["source"]
-        expected_source = {
-            "signal": {"kind", "key"},
-            "timer": {"kind", "timer_id"},
-        }.get(source.get("kind") if isinstance(source, dict) else None)
+        expected_source = _lookup_str(
+            {
+                "signal": {"kind", "key"},
+                "timer": {"kind", "timer_id"},
+            },
+            source.get("kind") if isinstance(source, dict) else None,
+        )
         if expected_source is None or set(source) != expected_source:
             raise _transport_error(
                 "invalid_engine_response", "durable activation source is not closed"
@@ -4748,16 +4264,17 @@ def _validate_engine_evolution_target(
         "evolution Engine target",
     )
     _validate_engine_store_target(target["store"])
-    operation = (
-        command.get("command", {}).get("operation")
-        if command.get("operation") == "apply"
-        else None
-    )
-    target_plan = (
-        command["command"]["request"]["to_plan"]
-        if operation == "migrate"
-        else None
-    )
+    operation: str | None = None
+    target_plan: str | None = None
+    inner_request: dict[str, Any] = {}
+    if command["operation"] == "apply":
+        inner_cmd = command["command"]
+        operation = inner_cmd["operation"]
+        if inner_cmd["operation"] == "migrate":
+            target_plan = inner_cmd["request"]["to_plan"]
+            inner_request = cast(dict[str, Any], inner_cmd["request"])
+        elif inner_cmd["operation"] == "shadow":
+            inner_request = cast(dict[str, Any], inner_cmd["request"])
     target_executions = target["target_execution_bindings"]
     if not isinstance(target_executions, dict) or len(target_executions) > 1:
         raise _transport_error(
@@ -4802,7 +4319,7 @@ def _validate_engine_evolution_target(
             {"adapter_id", "adapter_revision", "process"},
             "migration Engine target",
         )
-        request = command.get("command", {}).get("request", {})
+        request = inner_request
         if (
             operation != "migrate"
             or adapter["adapter_id"] != request.get("adapter_id")
@@ -4828,7 +4345,7 @@ def _validate_engine_evolution_target(
             {"driver_id", "driver_revision", "process"},
             "shadow Engine target",
         )
-        request = command.get("command", {}).get("request", {})
+        request = inner_request
         if (
             operation != "shadow"
             or driver["driver_id"] != request.get("driver_id")
@@ -5019,12 +4536,15 @@ def _validate_execution_outcome(value: object) -> None:
             )
         _validate_culmination_inconclusive_fields(value)
         return
-    expected = {
-        "completed": {"status", "result"},
-        "suspended": {"status", "suspension"},
-        "release_required": {"status", "release"},
-        "reconciliation_required": {"status", "reconciliation"},
-    }.get(value.get("status"))
+    expected = _lookup_str(
+        {
+            "completed": {"status", "result"},
+            "suspended": {"status", "suspension"},
+            "release_required": {"status", "release"},
+            "reconciliation_required": {"status", "reconciliation"},
+        },
+        value.get("status"),
+    )
     if expected is None or set(value) != expected:
         raise _transport_error("invalid_engine_response", "execution outcome is not closed")
     status = value["status"]
@@ -5161,14 +4681,15 @@ def _validate_durable_response(value: object) -> None:
         "run_wait_page", "run_effect_page", "run_occurrence_page",
         "run_attempt_page",
     }:
-        query_kind, validator = {
+        page_map: dict[str, tuple[DurablePageQueryKind, Callable[[object], None]]] = {
             "run_wait_page": ("run_waits", _validate_wait_summary),
             "run_effect_page": ("run_effects", _validate_effect_summary),
             "run_occurrence_page": (
                 "run_occurrences", _validate_occurrence_summary
             ),
             "run_attempt_page": ("run_attempts", _validate_attempt_summary),
-        }[kind]
+        }
+        query_kind, validator = page_map[kind]
         _validate_core_identity(response["run_id"], "durable Run page owner")
         _validate_durable_query_page(
             response["page"], query_kind, response["run_id"], validator
@@ -5507,13 +5028,16 @@ def _validate_durable_page_cursor(value: object) -> None:
 def _durable_summary_key(query_kind: object, item: object) -> str | None:
     if not isinstance(item, dict):
         return None
-    field = {
-        "run_index": "run_id",
-        "run_waits": "wait_id",
-        "run_effects": "intent_id",
-        "run_occurrences": "occurrence_id",
-        "run_attempts": "attempt_id",
-    }.get(query_kind)
+    field = _lookup_str(
+        {
+            "run_index": "run_id",
+            "run_waits": "wait_id",
+            "run_effects": "intent_id",
+            "run_occurrences": "occurrence_id",
+            "run_attempts": "attempt_id",
+        },
+        query_kind,
+    )
     key = item.get(field) if field is not None else None
     return key if isinstance(key, str) else None
 
@@ -5583,15 +5107,19 @@ def _validate_durable_query_page(
 def _validate_continuation_execution_axes(
     continuation_status: object, execution_status: object
 ) -> None:
-    expected = {
-        "ready": "active",
-        "waiting": "active",
-        "running": "active",
-        "completed": "completed",
-        "failed": "failed",
-        "cancelled": "cancelled",
-    }.get(continuation_status)
+    expected = _lookup_str(
+        {
+            "ready": "active",
+            "waiting": "active",
+            "running": "active",
+            "completed": "completed",
+            "failed": "failed",
+            "cancelled": "cancelled",
+        },
+        continuation_status,
+    )
     _validate_run_execution_status(execution_status)
+    assert isinstance(execution_status, dict)
     if expected is None or execution_status["status"] != expected:
         raise _transport_error(
             "invalid_engine_response",
@@ -5777,12 +5305,15 @@ def _validate_durable_run_item_selector(value: object) -> None:
         raise _transport_error(
             "invalid_engine_response", "exact Run-item selector is invalid"
         )
-    field = {
-        "wait": "wait_id",
-        "effect": "intent_id",
-        "occurrence": "occurrence_id",
-        "attempt": "attempt_id",
-    }.get(value.get("kind"))
+    field = _lookup_str(
+        {
+            "wait": "wait_id",
+            "effect": "intent_id",
+            "occurrence": "occurrence_id",
+            "attempt": "attempt_id",
+        },
+        value.get("kind"),
+    )
     if field is None or set(value) != {"kind", field}:
         raise _transport_error(
             "invalid_engine_response", "exact Run-item selector is not closed"
@@ -5795,12 +5326,15 @@ def _validate_durable_run_item(value: object) -> None:
         raise _transport_error(
             "invalid_engine_response", "exact durable Run item is invalid"
         )
-    field = {
-        "wait": "wait",
-        "effect": "effect",
-        "occurrence": "occurrence",
-        "attempt": "attempt",
-    }.get(value.get("kind"))
+    field = _lookup_str(
+        {
+            "wait": "wait",
+            "effect": "effect",
+            "occurrence": "occurrence",
+            "attempt": "attempt",
+        },
+        value.get("kind"),
+    )
     if field is None or set(value) != {"kind", field}:
         raise _transport_error(
             "invalid_engine_response", "exact durable Run item is not closed"
@@ -6101,11 +5635,14 @@ def _validate_component_outcome(value: object) -> None:
 def _validate_durable_wait_kind(value: object) -> None:
     if not isinstance(value, dict):
         raise _transport_error("invalid_engine_response", "durable wait kind is invalid")
-    expected = {
-        "signal": {"kind", "key"},
-        "timer": {"kind", "timer_id"},
-        "input": {"kind", "correlation", "schema"},
-    }.get(value.get("kind"))
+    expected = _lookup_str(
+        {
+            "signal": {"kind", "key"},
+            "timer": {"kind", "timer_id"},
+            "input": {"kind", "correlation", "schema"},
+        },
+        value.get("kind"),
+    )
     if expected is None or set(value) != expected:
         raise _transport_error("invalid_engine_response", "durable wait kind is not closed")
     identity = value.get({"signal": "key", "timer": "timer_id", "input": "correlation"}[value["kind"]])
@@ -6118,12 +5655,15 @@ def _validate_durable_wait_kind(value: object) -> None:
 def _validate_run_execution_status(value: object) -> None:
     if not isinstance(value, dict):
         raise _transport_error("invalid_engine_response", "Run execution status is invalid")
-    expected = {
-        "active": {"status"},
-        "completed": {"status"},
-        "failed": {"status", "failure"},
-        "cancelled": {"status", "reason"},
-    }.get(value.get("status"))
+    expected = _lookup_str(
+        {
+            "active": {"status"},
+            "completed": {"status"},
+            "failed": {"status", "failure"},
+            "cancelled": {"status", "reason"},
+        },
+        value.get("status"),
+    )
     if expected is None or set(value) != expected:
         raise _transport_error("invalid_engine_response", "Run execution status is not closed")
     if value["status"] == "failed": _validate_run_failure(value["failure"])
@@ -6397,6 +5937,7 @@ def _validate_evolution_commit_for_request(
     expected_patch_plan_id: str | None = None,
 ) -> None:
     _validate_evolution_commit(commit_value)
+    assert isinstance(commit_value, dict)
     receipt_value = commit_value["receipt"]
     persisted_command = receipt_value["command"]
     if (
@@ -7497,6 +7038,7 @@ def _require_sorted_unique_string_list(
     value: object, label: str, *, content_ids: bool = False
 ) -> None:
     _require_string_list(value, label)
+    assert isinstance(value, list)
     if value != sorted(set(value)) or (
         content_ids and any(not _is_sha256_id(item) for item in value)
     ):
@@ -7937,7 +7479,7 @@ def _validate_engine_failure(value: object) -> None:
             )
     else:
         retry_disposition = None
-    allowed_retries = {
+    allowed_retries: dict[str, set[str | None]] = {
         "transport_failure": {None},
         "validation": {"correct_and_retry"},
         "contract_violation": {"correct_and_retry", "never"},
@@ -7951,7 +7493,9 @@ def _validate_engine_failure(value: object) -> None:
         "timed_out": {"retry_same_request", "refresh_and_retry"},
         "unknown_world_outcome": {"reconcile"},
     }
-    if retry_disposition not in allowed_retries[category]:
+    if not isinstance(category, str) or (
+        retry_disposition is not None and not isinstance(retry_disposition, str)
+    ) or retry_disposition not in allowed_retries[category]:
         raise _transport_error(
             "invalid_engine_response",
             "Engine failure category and retry disposition are incompatible",
@@ -8006,7 +7550,8 @@ def _validate_engine_path(value: object, label: str) -> None:
     if value is not None:
         size = _unicode_scalar_count(value)
         if (
-            size is None
+            not isinstance(value, str)
+            or size is None
             or size > 1000
             or _has_control(value)
             or bool(value) and not value.startswith("/")
@@ -8018,18 +7563,86 @@ def _has_control(value: str) -> bool:
     return any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in value)
 
 
+from .typed import (
+    Binding as Binding,
+    ComponentRef as ComponentRef,
+    EffectRef as EffectRef,
+    FunctionCodec as FunctionCodec,
+    TypedCodec as TypedCodec,
+    TypedCompletedExecution as TypedCompletedExecution,
+    TypedCompletedRunBoundary as TypedCompletedRunBoundary,
+    TypedDurableBoundary as TypedDurableBoundary,
+    TypedExecutionOutcome as TypedExecutionOutcome,
+    TypedExecutionResult as TypedExecutionResult,
+    TypedFlowBuilder as TypedFlowBuilder,
+    TypedPlan as TypedPlan,
+    TypedPlanCandidate as TypedPlanCandidate,
+    cancel_typed as cancel_typed,
+    dataclass_codec as dataclass_codec,
+    decode_artifact_json as decode_artifact_json,
+    decode_result as decode_result,
+    json_codec as json_codec,
+    release_typed as release_typed,
+    resolve_effect_typed as resolve_effect_typed,
+    resume_typed as resume_typed,
+    run_typed as run_typed,
+    schema_from_dataclass as schema_from_dataclass,
+    seal_typed as seal_typed,
+    signal_typed as signal_typed,
+    start_typed as start_typed,
+    takeover_typed as takeover_typed,
+)
+
 __all__ = [
     "ArtifactRecord",
     "ArtifactRef",
+    "Binding",
+    "COMPONENT_OUTPUT_ARTIFACT_KIND",
     "CliEngine",
     "CancelledRunBoundary",
+    "ComponentContract",
+    "ComponentOccurrence",
+    "ComponentOutcome",
+    "ComponentRef",
+    "Definition",
+    "DurableAttemptSummary",
+    "DurableBoundary",
+    "DurableContinuation",
+    "DurableEffectDispatch",
+    "DurableEffectSummary",
     "DurableEngine",
+    "DurableOccurrenceSummary",
+    "DurablePageCursor",
+    "DurablePagePosition",
+    "DurablePageQueryKind",
+    "DurablePageQueryOptions",
+    "DurableQueryPage",
+    "DurableResponse",
+    "DurableRunCurrent",
+    "DurableRunCurrentResponse",
+    "DurableRunIndexSummary",
+    "DurableRunItem",
+    "DurableRunItemQuery",
+    "DurableRunItemResponse",
+    "DurableRunItemSelector",
+    "DurableWaitCondition",
+    "DurableWaitSummary",
     "ENGINE_PROTOCOL_VERSION",
     "DurableCommand",
     "DurableControlBuilder",
+    "EffectContract",
+    "EffectProfile",
+    "EffectRef",
+    "EffectResolution",
     "EngineCancellation",
     "EngineClockTarget",
+    "EngineContractSide",
     "EngineDurableTarget",
+    "EngineFailureCategory",
+    "EnginePhase",
+    "EngineRequest",
+    "EngineResponse",
+    "EngineRetryDisposition",
     "EvolutionCommand",
     "EvolutionCommit",
     "EvolutionControlBuilder",
@@ -8052,6 +7665,9 @@ __all__ = [
     "EffectResolutionReceipt",
     "EffectReconciliationBoundary",
     "EffectReleaseBoundary",
+    "Expression",
+    "FunctionCodec",
+    "GateOutcome",
     "CRITERION_VERDICT_ARTIFACT_KIND",
     "CULMINATION_WITNESS_ARTIFACT_KIND",
     "MAX_SCOPE_ATTEMPTS",
@@ -8067,24 +7683,53 @@ __all__ = [
     "ScopeFramePhase",
     "ScopeBodyFramePhase",
     "ScopeCriterionFramePhase",
+    "RunExecutionStatus",
+    "RunFailure",
     "RunFailureClass",
     "CulminationInconclusiveExecution",
     "ExecutionOutcome",
+    "ExecutionResult",
+    "LinkedPlan",
     "LiveEvolutionCommand",
     "LiveEvolutionControlBuilder",
     "LiveEvolutionOutcome",
+    "LivePublicationCommand",
+    "LivePublicationReceipt",
+    "LiveTemplateUpdate",
     "FlowBuilder",
     "Json",
+    "MigrationContinuation",
+    "MigrationReceipt",
     "MigrationRequest",
     "OccurrencePin",
+    "OperationAttempt",
     "ParkReason",
+    "PatchOperation",
+    "PatchOperationKind",
+    "PlanCandidate",
+    "PlanEdge",
+    "PlanPatch",
+    "PlanTemplate",
+    "ReferenceStrategy",
+    "Region",
     "RegionMigrationCommand",
     "RegionMigrationPlan",
     "RegionMigrationReceipt",
     "RegionMigrationRequest",
+    "ReplayAvailability",
+    "ResourceCandidate",
+    "ResourceHandle",
+    "ResourceIntegrity",
+    "ResourceLocation",
+    "ResourceManifestDescriptor",
+    "ResourceShape",
+    "RestartReceipt",
     "RolloutDecision",
+    "RolloutEvaluation",
     "RolloutGate",
+    "RolloutMode",
     "RolloutObservation",
+    "RolloutTransition",
     "ResourceBuilder",
     "ResourceHandoff",
     "ResourceHandoffActivation",
@@ -8092,20 +7737,53 @@ __all__ = [
     "RunCancellationReceipt",
     "CancellationCommand",
     "RestartRequest",
+    "Schema",
+    "SealedPlan",
+    "ShadowComparison",
     "ShadowRequest",
+    "Step",
+    "SubflowReference",
+    "SubflowRevision",
+    "TypedCodec",
+    "TypedCompletedExecution",
+    "TypedCompletedRunBoundary",
+    "TypedDurableBoundary",
+    "TypedExecutionOutcome",
+    "TypedExecutionResult",
+    "TypedFlowBuilder",
+    "TypedPlan",
+    "TypedPlanCandidate",
     "VirtualArchiveBinding",
     "VirtualCompactionCertificate",
+    "VirtualSchedulingControlBuilder",
     "VirtualWorkControlBuilder",
     "VirtualCursor",
     "VirtualRegion",
+    "WaitSpec",
     "WorkOccurrence",
     "WorkResolution",
     "WorkResolutionCommand",
     "WaitActivationBuilder",
     "WaitActivation",
     "WaitActivationReceipt",
+    "WaitActivationSource",
+    "cancel_typed",
+    "dataclass_codec",
+    "decode_artifact_json",
+    "decode_result",
     "directory_store",
+    "json_codec",
+    "parse_artifact_json",
     "process_plugin",
+    "release_typed",
+    "resolve_effect_typed",
+    "resume_typed",
+    "run_typed",
+    "schema_from_dataclass",
+    "seal_typed",
+    "signal_typed",
     "sqlite_clock",
     "sqlite_store",
+    "start_typed",
+    "takeover_typed",
 ]

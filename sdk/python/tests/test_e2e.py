@@ -3735,13 +3735,13 @@ class EndToEndTest(unittest.TestCase):
         fraction_candidate = FlowBuilder("custom_fraction", {}, {}).finish(
             {"kind": "input"}
         )
-        fraction_response = DurableEngine(
+        fraction_boundary = DurableEngine(
             store,
             plugin,
             clock,
             FractionTransport(),  # type: ignore[arg-type]
         ).start("run:custom-fraction", fraction_candidate, 0.1, fixture_execution())
-        self.assertEqual(fraction_response["type"], "run_boundary")
+        self.assertEqual(fraction_boundary["status"], "completed")
 
         class ReturningTransport:
             def __init__(
@@ -5612,8 +5612,8 @@ sys.stdout.write({success!r})
                     candidate,
                     input_value,
                     {"owner": "driver:sdk-python", "clock": later_clock_ref, "ttl": 30},
-                )["type"],
-                "run_boundary",
+                )["status"],
+                "completed",
             )
             self.assertIsNotNone(
                 DurableEngine(target, None, None, engine).run_current(

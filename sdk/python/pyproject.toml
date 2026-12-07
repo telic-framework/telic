@@ -17,7 +17,15 @@ Repository = "https://github.com/telic-framework/telic.git"
 Issues = "https://github.com/telic-framework/telic/issues"
 
 [dependency-groups]
-dev = ["jsonschema==4.26.0"]
+dev = ["jsonschema==4.26.0", "mypy==2.4.1"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+show_error_codes = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/telic"]

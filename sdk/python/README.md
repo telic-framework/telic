@@ -162,3 +162,37 @@ remain Rust-only; Python exposes no Virtual runtime or provider transport.
 explicit expired recovery, and future Run-weight commands while keeping Clock
 and worker-loop behavior outside the Python SDK. These authoring helpers do not
 add Virtual operations to `CliEngine` or `DurableEngine`.
+
+## Strongly Typed Layer 2 Facade & Zero-Dependency Dataclass Helpers
+
+The Python package ships a PEP 561 `py.typed` marker, keeps zero runtime
+dependencies (`dependencies = []`), and passes `mypy --strict`:
+
+- All closed protocol commands, responses, summaries, IR AST nodes, evolution
+  outcomes, and virtual-work resolutions use concrete `TypedDict`/`Literal`
+  unions and PEP 695 generic `DurableQueryPage[Item]` with zero `Any` in the
+  public API.
+- Layer 2 PEP 695 generics (`TypedFlowBuilder[In, Out]`, `TypedPlan[In, Out]`,
+  `ComponentRef[In, Out]`, `EffectRef[In, Out]`, `Binding[T]`, `TypedCodec[T]`,
+  `seal_typed`, `run_typed`, `start_typed`, `resume_typed`, `takeover_typed`,
+  `release_typed`, `signal_typed`, `cancel_typed`, `resolve_effect_typed`,
+  `decode_result`, `decode_artifact_json`) emit identical `PlanCandidate` JSON
+  to `FlowBuilder`.
+- Optional zero-dependency dataclass helpers (`schema_from_dataclass`,
+  `dataclass_codec`, `TypedFlowBuilder.from_dataclasses`,
+  `ComponentRef.from_dataclasses`) derive deterministic Draft 2020-12 JSON
+  Schemas with `additionalProperties: False` and 53-bit safe integer bounds.
+  For Plans that must seal to an identical `plan_id` across languages, author
+  explicit shared Draft 2020-12 JSON Schemas.
+
+### Unreleased `0.1.0` Source Migration Notes
+
+- `DurableEngine.start`, `resume`, `takeover`, and `release` now return
+  `DurableBoundary` instead of `DurableResponse`.
+- `DurableEngine.signal` returns `WaitActivationReceipt`, `resolve_effect`
+  returns `EffectResolutionReceipt`, and `cancel` returns
+  `RunCancellationReceipt`.
+- `DurableEngine.run_index_page` and child page methods return
+  `DurableQueryPage[Durable*Summary]`; `run_item` returns
+  `DurableRunItemResponse`.
+- `CliEngine.execute_durable` continues to return `DurableResponse`.
