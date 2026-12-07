@@ -122,3 +122,34 @@ reducer and Store archive internals remain in the advanced `telic-core` and
 
 See the [repository README](https://github.com/telic-framework/telic) for the
 complete quick start, execution model, profile boundaries, and plugin APIs.
+
+## Strongly Typed Layer 2 Facade & Optional Schema Derivation
+
+The `telic` crate exposes an optional zero-protocol-change Layer 2 facade built
+on top of the frozen `telic.ir/1` and `telic.engine/1` contracts:
+
+- `TypedFlowBuilder<In, Out>`, `ComponentKey<In, Out>`, `EffectKey<In, Out>`,
+  and `Binding<T>` emit byte-identical `PlanCandidate` JSON and seal to the
+  exact same `PlanId` as `FlowBuilder`.
+- `seal_typed`, `run_typed`, `DurableEngine::start_typed`, `resume_typed`,
+  `takeover_typed`, `release_typed`, `signal_typed`, `cancel_typed`,
+  `resolve_effect_typed`, `decode_result`, `decode_artifact_json`, and
+  `TypedPluginRouter` enforce compile-time input/output types across strict JSON
+  boundaries via `TypedEncoder`/`TypedDecoder` (`JsonCodec` by default).
+- Enabling the optional default-off `schemars` feature adds
+  `schema_for_type::<T>()`, `TypedFlowBuilder::derived`, `ComponentKey::derived`,
+  and `EffectKey::derived`. Derived schemas strip non-deterministic `$schema`
+  and `title` metadata, reject external `$ref`, and clamp integer bounds to
+  Telic's 53-bit safe integer range (`-9007199254740991..=9007199254740991`).
+  When a Plan must seal to an identical cross-language `PlanId` across Rust, Go,
+  TypeScript, and Python, author explicit shared Draft 2020-12 JSON Schemas
+  rather than relying on language-specific schema derivation.
+
+### Unreleased `0.1.0` Source Migration Notes
+
+- `DurableEngine::start`, `resume`, `takeover`, and `release` now return
+  `EngineResult<DurableBoundary>` directly instead of `DurableResponse`.
+- `DurableEngine::signal` returns `EngineResult<WaitActivationReceipt>`,
+  `resolve_effect` returns `EngineResult<EffectResolutionReceipt>`, and `cancel`
+  returns `EngineResult<CancellationReceipt>`.
+- Low-level `Engine::execute_durable` continues to return `EngineResult<DurableResponse>`.

@@ -2,6 +2,7 @@
 
 mod builder;
 mod client;
+mod typed;
 
 pub use builder::FlowBuilder;
 pub use client::{
@@ -107,4 +108,12 @@ pub use telic_virtual::{
     WorkItem, WorkOccurrence, WorkOccurrenceState, WorkResolution, WorkResolutionCommand,
     WorkResolutionReceipt, build_virtual_work_index_update, resolve_virtual_work_index_proof,
     virtual_work_index_empty_root,
+};
+#[cfg(feature = "schemars")]
+pub use typed::schema_for_type;
+pub use typed::{
+    Binding, ComponentKey, EffectKey, JsonCodec, TypedCodec, TypedDecoder, TypedDurableBoundary,
+    TypedEncoder, TypedExecutionOutcome, TypedExecutionResult, TypedFlowBuilder, TypedPlan,
+    TypedPlanCandidate, TypedPluginError, TypedPluginRouter, decode_artifact_json, decode_result,
+    decode_result_with, run_typed, seal_typed,
 };

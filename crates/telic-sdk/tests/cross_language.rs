@@ -124,7 +124,7 @@ fn rust_candidate_seals_and_executes_through_the_cli() {
     assert_eq!(first_clock.source_generation, later_clock.source_generation);
     assert_eq!(first_clock.scope, later_clock.scope);
     assert_ne!(first_clock.observation_id, later_clock.observation_id);
-    let response = durable
+    let boundary = durable
         .start(
             run_id,
             candidate.clone(),
@@ -136,7 +136,7 @@ fn rust_candidate_seals_and_executes_through_the_cli() {
             },
         )
         .expect("durable Run starts through the CLI");
-    assert!(matches!(response, DurableResponse::RunBoundary { .. }));
+    assert!(matches!(boundary, telic::DurableBoundary::Completed { .. }));
     assert!(
         DurableEngine::from_transport(CliEngine::new(&engine_path), store)
             .run_current("run:rust-durable-e2e", None)

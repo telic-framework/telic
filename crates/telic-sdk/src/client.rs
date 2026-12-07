@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use telic_core::{PlanCandidate, SealedPlan, decode_json};
 use telic_durable::{
-    CancellationCommand, DURABLE_CONTROL_VERSION, DurableBoundary, DurableCommand,
-    DurablePageCursor, DurableResponse, DurableRunAttemptPage, DurableRunCurrent,
+    CancellationCommand, CancellationReceipt, DURABLE_CONTROL_VERSION, DurableBoundary,
+    DurableCommand, DurablePageCursor, DurableResponse, DurableRunAttemptPage, DurableRunCurrent,
     DurableRunEffectPage, DurableRunIndexPage, DurableRunItem, DurableRunItemSelector,
-    DurableRunOccurrencePage, DurableRunWaitPage, EffectResolutionCommand,
+    DurableRunOccurrencePage, DurableRunWaitPage, EffectResolutionCommand, EffectResolutionReceipt,
 };
 use telic_durable_protocol::{
     ClockObservationRef, ClockObservationResult, ExecutionClaimRequest, WaitActivation,
-    WaitActivationSource,
+    WaitActivationReceipt, WaitActivationSource,
 };
 use telic_evolution::{EvolutionCommand, EvolutionCommit, LiveEvolutionCommand};
 use telic_resource::{ResourceCandidate, ResourceHandle};
@@ -2017,7 +2017,7 @@ impl<E: Engine> DurableEngine<E> {
         candidate: PlanCandidate,
         input: Value,
         execution: ExecutionClaimRequest,
-    ) -> EngineResult<DurableResponse> {
+    ) -> EngineResult<DurableBoundary> {
         let run_id = run_id.into();
         let command = DurableCommand::StartRun {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
@@ -2032,12 +2032,12 @@ impl<E: Engine> DurableEngine<E> {
         };
         let plan = self.transport.seal(candidate)?;
         let response = self.submit_prepared(&target, &command)?;
-        let DurableResponse::RunBoundary { boundary } = &response else {
+        let DurableResponse::RunBoundary { boundary } = response else {
             return Err(unexpected_durable_response("start boundary", &response));
         };
-        verify_durable_boundary_run(boundary, &run_id, Some(&plan.plan_id))
+        verify_durable_boundary_run(&boundary, &run_id, Some(&plan.plan_id))
             .map_err(|error| invalid_typed_response(true, "durable Start response", &error))?;
-        Ok(response)
+        Ok(boundary)
     }
 
     /// Read one revision-pinned page of the domain Run index.
@@ -2224,12 +2224,15 @@ impl<E: Engine> DurableEngine<E> {
         &self,
         run_id: impl Into<String>,
         execution: ExecutionClaimRequest,
-    ) -> EngineResult<DurableResponse> {
-        self.submit(&DurableCommand::ResumeRun {
+    ) -> EngineResult<DurableBoundary> {
+        match self.submit(&DurableCommand::ResumeRun {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             run_id: run_id.into(),
             execution,
-        })
+        })? {
+            DurableResponse::RunBoundary { boundary } => Ok(boundary),
+            response => Err(unexpected_durable_response("resume boundary", &response)),
+        }
     }
 
     /// Explicitly take over one expired persisted Running Run.
@@ -2242,13 +2245,16 @@ impl<E: Engine> DurableEngine<E> {
         run_id: impl Into<String>,
         expected_fence: u64,
         execution: ExecutionClaimRequest,
-    ) -> EngineResult<DurableResponse> {
-        self.submit(&DurableCommand::TakeoverRun {
+    ) -> EngineResult<DurableBoundary> {
+        match self.submit(&DurableCommand::TakeoverRun {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             run_id: run_id.into(),
             expected_fence,
             execution,
-        })
+        })? {
+            DurableResponse::RunBoundary { boundary } => Ok(boundary),
+            response => Err(unexpected_durable_response("takeover boundary", &response)),
+        }
     }
 
     /// Admit one identified signal delivery without selecting targets locally.
@@ -2262,14 +2268,20 @@ impl<E: Engine> DurableEngine<E> {
         key: impl Into<String>,
         wait_ids: impl IntoIterator<Item = String>,
         value: Value,
-    ) -> EngineResult<DurableResponse> {
-        self.submit(&DurableCommand::ActivateWait {
+    ) -> EngineResult<WaitActivationReceipt> {
+        match self.submit(&DurableCommand::ActivateWait {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             activation_id: activation_id.into(),
             source: WaitActivationSource::Signal { key: key.into() },
             wait_ids: wait_ids.into_iter().collect::<BTreeSet<_>>(),
             value,
-        })
+        })? {
+            DurableResponse::WaitActivated { receipt } => Ok(receipt),
+            response => Err(unexpected_durable_response(
+                "wait activation receipt",
+                &response,
+            )),
+        }
     }
 
     /// Release one explicit effect intent after its owning scope committed.
@@ -2281,12 +2293,15 @@ impl<E: Engine> DurableEngine<E> {
         &self,
         intent_id: impl Into<String>,
         execution: ExecutionClaimRequest,
-    ) -> EngineResult<DurableResponse> {
-        self.submit(&DurableCommand::ReleaseEffect {
+    ) -> EngineResult<DurableBoundary> {
+        match self.submit(&DurableCommand::ReleaseEffect {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             intent_id: intent_id.into(),
             execution,
-        })
+        })? {
+            DurableResponse::RunBoundary { boundary } => Ok(boundary),
+            response => Err(unexpected_durable_response("release boundary", &response)),
+        }
     }
 
     /// Terminally resolve one retained unknown-world Effect under its exact
@@ -2298,7 +2313,7 @@ impl<E: Engine> DurableEngine<E> {
     pub fn resolve_effect(
         &self,
         command: EffectResolutionCommand,
-    ) -> EngineResult<DurableResponse> {
+    ) -> EngineResult<EffectResolutionReceipt> {
         let EffectResolutionCommand {
             resolution_id,
             run_id,
@@ -2310,7 +2325,7 @@ impl<E: Engine> DurableEngine<E> {
             resolution,
             value,
         } = command;
-        self.submit(&DurableCommand::ResolveEffect {
+        match self.submit(&DurableCommand::ResolveEffect {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             resolution_id,
             run_id,
@@ -2321,7 +2336,13 @@ impl<E: Engine> DurableEngine<E> {
             claim_epoch,
             resolution,
             value,
-        })
+        })? {
+            DurableResponse::EffectResolved { receipt } => Ok(receipt),
+            response => Err(unexpected_durable_response(
+                "effect resolution receipt",
+                &response,
+            )),
+        }
     }
 
     /// Cancel one Run without requiring a live execution provider.
@@ -2334,13 +2355,19 @@ impl<E: Engine> DurableEngine<E> {
         cancellation_id: impl Into<String>,
         run_id: impl Into<String>,
         reason: Value,
-    ) -> EngineResult<DurableResponse> {
-        self.submit(&DurableCommand::CancelRun {
+    ) -> EngineResult<CancellationReceipt> {
+        match self.submit(&DurableCommand::CancelRun {
             control_version: DURABLE_CONTROL_VERSION.to_owned(),
             cancellation_id: cancellation_id.into(),
             run_id: run_id.into(),
             reason,
-        })
+        })? {
+            DurableResponse::RunCancelled { receipt } => Ok(receipt),
+            response => Err(unexpected_durable_response(
+                "Run cancellation receipt",
+                &response,
+            )),
+        }
     }
 
     /// Submit one atomic live-evolution command and return its semantic commit.
