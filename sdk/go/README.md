@@ -14,11 +14,11 @@ cd sdk/go && go test ./...
 
 ```go
 engine := telic.CliEngine{}
-candidate := telic.NewFlow("hello", telic.EmptySchema(), telic.EmptySchema()).
+candidate := telic.NewFlow("hello", telic.EmptyObjectSchema(), telic.EmptyObjectSchema()).
     Component(
         "example.echo",
-        telic.EmptySchema(),
-        telic.EmptySchema(),
+        telic.EmptyObjectSchema(),
+        telic.EmptyObjectSchema(),
         telic.ComponentOutputArtifactKind,
         map[string]string{"capability": "echo"},
     ).

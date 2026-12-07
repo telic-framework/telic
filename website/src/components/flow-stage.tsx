@@ -86,13 +86,13 @@ println!("{}", plan.plan_id);`,
     origin: 'sdk/go',
     code: `engine := telic.CliEngine{Executable: "./target/debug/telic"}
 
-candidate := telic.NewFlow("hello", map[string]any{}, map[string]any{}).
+candidate := telic.NewFlow("hello", telic.EmptyObjectSchema(), telic.EmptyObjectSchema()).
     Component(
-        "example.echo", map[string]any{}, map[string]any{},
-        "telic.component-output/1", map[string]string{"capability": "echo"},
+        "example.echo", telic.EmptyObjectSchema(), telic.EmptyObjectSchema(),
+        telic.ComponentOutputArtifactKind, map[string]string{"capability": "echo"},
     ).
-    Call("call.echo", "example.echo", telic.Expression{"kind": "input"}, "message").
-    Finish(telic.Expression{"kind": "binding", "name": "message"})
+    Call("call.echo", "example.echo", telic.InputExpr(), "message").
+    Finish(telic.BindingExpr("message"))
 
 plan, err := engine.Seal(candidate)
 fmt.Println(plan.PlanID, err)`,

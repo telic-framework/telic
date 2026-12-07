@@ -122,7 +122,7 @@ export const docPillars: DocPillar[] = [
           {
             slug: 'sdks',
             title: 'SDKs & multi-language integration',
-            description: 'Authoring telic.ir/1 and calling DurableEngine from Rust, TypeScript, Python and Go, with capability parity.',
+            description: 'Authoring telic.ir/1, strongly typed Layer 2 facades, dynamic payload boundaries and DurableEngine across Rust, TypeScript, Python and Go.',
             status: 'partial',
             repo: 'docs/sdks.md',
           },

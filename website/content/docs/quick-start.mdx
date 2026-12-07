@@ -139,16 +139,16 @@ description: Build the engine from a source checkout, run crash recovery and liv
         ```go
         engine := telic.CliEngine{Executable: "./target/debug/telic"}
 
-        candidate := telic.NewFlow("hello", map[string]any{}, map[string]any{}).
+        candidate := telic.NewFlow("hello", telic.EmptyObjectSchema(), telic.EmptyObjectSchema()).
             Component(
                 "example.echo",
-                map[string]any{},
-                map[string]any{},
-                "telic.component-output/1",
+                telic.EmptyObjectSchema(),
+                telic.EmptyObjectSchema(),
+                telic.ComponentOutputArtifactKind,
                 map[string]string{"capability": "echo"},
             ).
-            Call("call.echo", "example.echo", telic.Expression{"kind": "input"}, "message").
-            Finish(telic.Expression{"kind": "binding", "name": "message"})
+            Call("call.echo", "example.echo", telic.InputExpr(), "message").
+            Finish(telic.BindingExpr("message"))
 
         plan, err := engine.Seal(candidate)
         fmt.Println(plan.PlanID, err)
@@ -161,6 +161,8 @@ description: Build the engine from a source checkout, run crash recovery and liv
     ```text
     sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e
     ```
+
+    Need compile-time typed inputs, outputs, and bindings? All four SDKs also include an opt-in Layer 2 typed facade (`TypedFlowBuilder`, `seal_typed` / `run_typed` / `start_typed`, and optional schema derivation) that emits byte-identical `PlanCandidate` JSON and seals to the same `PlanId`. See [SDKs & multi-language integration](/docs/sdks#3-strongly-typed-layer-2-facade-and-schema-derivation).
   </Step>
 
   <Step>
@@ -192,7 +194,7 @@ description: Build the engine from a source checkout, run crash recovery and liv
   />
   <Card
     title="SDKs & multi-language integration"
-    description="Configure DurableEngine, custom transports, wire bounds and the four-language parity matrix."
+    description="Use the strongly typed Layer 2 facade, DurableEngine, custom transports, wire bounds and four-language parity matrix."
     href="/docs/sdks"
   />
   <Card
