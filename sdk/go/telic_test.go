@@ -157,8 +157,8 @@ func TestVirtualBuildersEnforceClosedWireAuthority(t *testing.T) {
 }
 
 func fixedCandidate() PlanCandidate {
-	return NewFlow("transport_test", map[string]any{}, map[string]any{}).
-		Finish(Expression{"kind": "input"})
+	return NewFlow("transport_test", EmptyObjectSchema(), EmptyObjectSchema()).
+		Finish(InputExpr())
 }
 
 func fixedPlan() SealedPlan {
@@ -289,7 +289,7 @@ func TestEngineRequestLimitIsPreSpawnAndPreservesEarlyFailure(t *testing.T) {
 		t.Fatalf("forged mutation success exceeds the response fixture bound: %d", len(runOutput))
 	}
 	runEngine := CliEngine{Executable: writeSuccessEngine("forged-mutation", runOutput), Timeout: 5 * time.Second}
-	_, err = runEngine.Run(runPlan, runInput, runPlugin, runID)
+	_, err = runEngine.Run(runPlan, MustMarshalJSONValue(runInput), runPlugin, runID)
 	failure, ok = errors.AsType[EngineFailure](err)
 	if !ok || failure.Category != "unknown_world_outcome" ||
 		failure.Code != "engine_request_incomplete" || failure.RetryDisposition != "reconcile" {
@@ -577,8 +577,8 @@ func waitForEngineStart(t *testing.T, marker string) {
 
 func requireFailure(t *testing.T, err error, category, code, retry string) {
 	t.Helper()
-	var failure EngineFailure
-	if !errors.As(err, &failure) || failure.Category != category || failure.Code != code || failure.RetryDisposition != retry {
+	failure, ok := errors.AsType[EngineFailure](err)
+	if !ok || string(failure.Category) != category || failure.Code != code || string(failure.RetryDisposition) != retry {
 		t.Fatalf("expected %s/%s/%s, got %#v (%v)", category, code, retry, failure, err)
 	}
 }
@@ -799,14 +799,14 @@ func TestRunIdentityUsesUnicodeScalarBoundaries(t *testing.T) {
 		validRunIdentity(string([]byte{0xff})) {
 		t.Fatal("invalid Run identity was accepted")
 	}
-	if _, err := StartDurableRun(maximum, fixedCandidate(), nil, fixtureExecution()); err != nil {
+	if _, err := StartDurableRun(maximum, fixedCandidate(), JSONNull(), fixtureExecution()); err != nil {
 		t.Fatalf("maximum multibyte Run identity was rejected by durable start: %v", err)
 	}
 	for _, invalid := range []string{strings.Repeat("界", 513), "run:\u0085forged", string([]byte{0xff})} {
-		if _, err := StartDurableRun(invalid, fixedCandidate(), nil, fixtureExecution()); err == nil {
+		if _, err := StartDurableRun(invalid, fixedCandidate(), JSONNull(), fixtureExecution()); err == nil {
 			t.Fatalf("invalid durable start Run identity %q was accepted", invalid)
 		}
-		if _, err := CancelDurableRun("cancel:test", invalid, nil); err == nil {
+		if _, err := CancelDurableRun("cancel:test", invalid, JSONNull()); err == nil {
 			t.Fatalf("invalid durable cancellation Run identity %q was accepted", invalid)
 		}
 	}
@@ -1620,14 +1620,14 @@ func TestEngineSuccessRequiresOperationPayloads(t *testing.T) {
 		{
 			name: "missing execution", response: map[string]any{"type": "execution_boundary"},
 			invoke: func(engine CliEngine) error {
-				_, err := engine.Run(plan, nil, testProcessPlugin(t, "/bin/true"), "run:test")
+				_, err := engine.Run(plan, JSONNull(), testProcessPlugin(t, "/bin/true"), "run:test")
 				return err
 			},
 		},
 		{
 			name: "malformed execution", response: map[string]any{"type": "execution_boundary", "execution": map[string]any{"status": "completed", "result": map[string]any{}}},
 			invoke: func(engine CliEngine) error {
-				_, err := engine.Run(plan, nil, testProcessPlugin(t, "/bin/true"), "run:test")
+				_, err := engine.Run(plan, JSONNull(), testProcessPlugin(t, "/bin/true"), "run:test")
 				return err
 			},
 		},
@@ -1703,8 +1703,8 @@ func TestEngineSuccessRequiresExactRequestEcho(t *testing.T) {
 	sealResponse := map[string]any{"type": "sealed", "plan": fixedPlan()}
 	wrongSealRequest := map[string]any{
 		"type": "seal",
-		"candidate": NewFlow("forged", map[string]any{}, map[string]any{}).
-			Finish(Expression{"kind": "input"}),
+		"candidate": NewFlow("forged", EmptyObjectSchema(), EmptyObjectSchema()).
+			Finish(InputExpr()),
 	}
 	_, err := engineWithSuccessRequest(t, sealResponse, wrongSealRequest).Seal(fixedCandidate())
 	requireFailure(t, err, "transport_failure", "invalid_engine_response", "")
@@ -1728,11 +1728,11 @@ func TestEngineSuccessRequiresExactRequestEcho(t *testing.T) {
 		ObserveClock(clockTarget, "run:test")
 	requireFailure(t, err, "unknown_world_outcome", "invalid_engine_response", "reconcile")
 
-	cancelCommand, err := CancelDurableRun("cancel:test", "run:test", map[string]any{"reason": "test"})
+	cancelCommand, err := CancelDurableRun("cancel:test", "run:test", MustMarshalJSONValue(map[string]any{"reason": "test"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	forgedCancel, err := CancelDurableRun("cancel:forged", "run:test", map[string]any{"reason": "test"})
+	forgedCancel, err := CancelDurableRun("cancel:forged", "run:test", MustMarshalJSONValue(map[string]any{"reason": "test"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1779,7 +1779,7 @@ func TestEngineSuccessRequiresExactRequestEcho(t *testing.T) {
 
 func TestDurableReceiptsBindCancellationAndEffectResolutionCommands(t *testing.T) {
 	reason := map[string]any{"code": "operator_request", "detail": nil}
-	cancel, err := CancelDurableRun("cancel:receipt", "run:receipt", reason)
+	cancel, err := CancelDurableRun("cancel:receipt", "run:receipt", MustMarshalJSONValue(reason))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1811,7 +1811,7 @@ func TestDurableReceiptsBindCancellationAndEffectResolutionCommands(t *testing.T
 	}
 	resolution, err := ResolveDurableEffect(
 		"resolution:receipt", "run:receipt", fixedContentID("c"), binding,
-		fixedContentID("d"), "driver:receipt", 7, "resolved_applied", map[string]any{"accepted": true},
+		fixedContentID("d"), "driver:receipt", 7, ResolutionApplied, MustMarshalJSONValue(map[string]any{"accepted": true}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -1882,13 +1882,13 @@ func TestDurableEffectCommandsRequireContentIntentIDs(t *testing.T) {
 	}
 	if _, err := ResolveDurableEffect(
 		"resolution:test", "run:test", "intent:legacy", binding,
-		fixedContentID("e"), "driver:test", 1, "resolved_not_applied", nil,
+		fixedContentID("e"), "driver:test", 1, ResolutionNotApplied, JSONNull(),
 	); err == nil {
 		t.Fatal("non-content Effect resolution identity was accepted")
 	}
 	if _, err := ResolveDurableEffect(
 		"resolution:test", "run:test", validIntent, binding,
-		"occurrence:not-content", "driver:test", 1, "resolved_not_applied", nil,
+		"occurrence:not-content", "driver:test", 1, ResolutionNotApplied, JSONNull(),
 	); err == nil {
 		t.Fatal("non-content Effect occurrence binding was accepted")
 	}
@@ -1897,7 +1897,7 @@ func TestDurableEffectCommandsRequireContentIntentIDs(t *testing.T) {
 func TestWaitActivationReceiptBindsTheSelectedDelivery(t *testing.T) {
 	command, err := ActivateDurableSignal(
 		"activation:receipt", "signal:receipt", []string{fixedContentID("b"), fixedContentID("a")},
-		map[string]any{"accepted": true},
+		MustMarshalJSONValue(map[string]any{"accepted": true}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -1997,6 +1997,12 @@ func TestVerifySuccessPayloadsBindTheExactRequest(t *testing.T) {
 
 func TestCallerDefinedJSONMarshalerIsRejectedBeforeEncoding(t *testing.T) {
 	calls := 0
+	if _, err := MarshalJSONValue(changingJSONMarshaler{calls: &calls}); err == nil {
+		t.Fatal("strict JSON accepted caller-defined JSON marshaler")
+	}
+	if calls != 0 {
+		t.Fatalf("rejected caller marshaler was invoked %d times", calls)
+	}
 	response := map[string]any{
 		"type": "execution_boundary",
 		"execution": map[string]any{
@@ -2010,9 +2016,10 @@ func TestCallerDefinedJSONMarshalerIsRejectedBeforeEncoding(t *testing.T) {
 			},
 		},
 	}
-	_, err := engineWithSuccess(t, response).Run(
-		fixedPlan(), changingJSONMarshaler{calls: &calls}, testProcessPlugin(t, "/bin/true"), "run:test",
-	)
+	err := engineWithSuccess(t, response).request(map[string]any{
+		"type": "run", "plan": fixedPlan(), "input": changingJSONMarshaler{calls: &calls},
+		"plugin": testProcessPlugin(t, "/bin/true"), "run_id": "run:test",
+	}, &struct{}{})
 	requireFailure(t, err, "validation", "invalid_engine_request", "correct_and_retry")
 	if calls != 0 {
 		t.Fatalf("rejected caller marshaler was invoked %d times", calls)
@@ -2406,7 +2413,7 @@ func TestEveryLiveEvolutionCommandRequiresItsExactOutcomeVariant(t *testing.T) {
 		TemplateID: "template:test", Candidate: fixedCandidate(),
 		References: []SubflowReference{{
 			LogicalRef: "definition:test", LocalDefinition: "dependency",
-			InputSchema: map[string]any{}, OutputSchema: map[string]any{},
+			InputSchema: EmptyObjectSchema(), OutputSchema: EmptyObjectSchema(),
 			Strategy: ReferenceStrategy{Strategy: "latest_compatible"},
 		}},
 	}
@@ -2485,7 +2492,10 @@ func TestEveryLiveEvolutionCommandRequiresItsExactOutcomeVariant(t *testing.T) {
 				case "occurrence_selected":
 					forged["pin"].(map[string]any)["selection_id"] = "selection:forged"
 				case "migrated":
-					forged["receipt"].(map[string]any)["request"].(map[string]any)["expected_source_epoch"] = 1
+					receipt := forged["receipt"].(map[string]any)
+					receipt["request"].(map[string]any)["expected_source_epoch"] = 1
+					receipt["target_epoch"] = 2
+					receipt["target_continuation"].(map[string]any)["epoch"] = 2
 				case "restart_authorized":
 					request := forged["receipt"].(map[string]any)["request"].(map[string]any)
 					request["expected_source_epoch"] = 1
@@ -2577,8 +2587,8 @@ func TestExecuteLiveEvolutionSealsPatchTargetBeforeMutation(t *testing.T) {
 		"type": "sealed",
 		"plan": SealedPlan{
 			PlanID: fixedContentID("f"),
-			Candidate: NewFlow("different_target", map[string]any{}, map[string]any{}).
-				Finish(Expression{"kind": "input"}),
+			Candidate: NewFlow("different_target", EmptyObjectSchema(), EmptyObjectSchema()).
+				Finish(InputExpr()),
 		},
 	}
 	_, err = engineWithSealAndLiveSuccesses(t, wrongSeal, liveSuccess).
@@ -2594,12 +2604,12 @@ func TestEvolutionCommitEchoesCompleteRegisterTemplateCommand(t *testing.T) {
 		References: []SubflowReference{
 			{
 				LogicalRef: "definition:z", LocalDefinition: "linked_z",
-				InputSchema: map[string]any{}, OutputSchema: map[string]any{},
+				InputSchema: EmptyObjectSchema(), OutputSchema: EmptyObjectSchema(),
 				Strategy: ReferenceStrategy{Strategy: "latest_compatible"},
 			},
 			{
 				LogicalRef: "definition:a", LocalDefinition: "linked_a",
-				InputSchema: map[string]any{}, OutputSchema: map[string]any{},
+				InputSchema: EmptyObjectSchema(), OutputSchema: EmptyObjectSchema(),
 				Strategy: ReferenceStrategy{Strategy: "latest_compatible"},
 			},
 		},
@@ -2628,8 +2638,8 @@ func TestEvolutionCommitEchoesCompleteRegisterTemplateCommand(t *testing.T) {
 	changedTemplateID := template
 	changedTemplateID.TemplateID = "template:forged"
 	changedCandidate := template
-	changedCandidate.Candidate = NewFlow("forged_parent", map[string]any{}, map[string]any{}).
-		Finish(Expression{"kind": "input"})
+	changedCandidate.Candidate = NewFlow("forged_parent", EmptyObjectSchema(), EmptyObjectSchema()).
+		Finish(InputExpr())
 	changedReferences := template
 	changedReferences.References = template.References[:1]
 	cases := []struct {
@@ -2829,7 +2839,7 @@ func TestEvolutionCommitRejectsOmissionErasingNullMembers(t *testing.T) {
 		TemplateID: "template:test", Candidate: fixedCandidate(),
 		References: []SubflowReference{{
 			LogicalRef: "definition:test", LocalDefinition: "dependency",
-			InputSchema: map[string]any{}, OutputSchema: map[string]any{},
+			InputSchema: EmptyObjectSchema(), OutputSchema: EmptyObjectSchema(),
 			Strategy: ReferenceStrategy{Strategy: "latest_compatible"},
 		}},
 	}
@@ -3028,17 +3038,15 @@ func TestPublishedRevisionUsesRegistryDraftAdmission(t *testing.T) {
 	outcome := cloneWireMap(t, fixedLiveEvolutionOutcomes(t)["definition_published"])
 	draft := fixedCandidate().Definitions[0]
 	draft.Body = Region{
-		Steps: []Step{{
-			"id": "", "op": "scope", "bind": "",
-			"body": Region{
-				Steps: []Step{{
-					"id": "", "op": "call", "component": "",
-					"input": Expression{"kind": "binding", "name": ""},
-				}},
-				Result: Expression{"kind": "binding", "name": ""},
-			},
-		}},
-		Result: Expression{"kind": "input"},
+		Steps: []Step{
+			ScopeStep("", Region{
+				Steps: []Step{
+					CallStep("", "", BindingExpr("")),
+				},
+				Result: BindingExpr(""),
+			}, ""),
+		},
+		Result: InputExpr(),
 	}
 	outcome["revision"].(map[string]any)["definition"] = draft
 	command := PublishLiveDefinition("command:draft", "definition:test", draft, []SubflowReference{})
@@ -3336,11 +3344,11 @@ func TestStructuredEngineFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = engine.Run(plan, map[string]any{"simulate": "expected_failure"}, testProcessPlugin(t, pluginPath), "run:go-expected")
+	_, err = engine.Run(plan, MustMarshalJSONValue(map[string]any{"simulate": "expected_failure"}), testProcessPlugin(t, pluginPath), "run:go-expected")
 	assertEngineFailure(t, err, fixture.Cases["expected_plugin_failure"])
-	_, err = engine.Run(plan, map[string]any{"simulate": "protocol_defect"}, testProcessPlugin(t, pluginPath), "run:go-defect")
+	_, err = engine.Run(plan, MustMarshalJSONValue(map[string]any{"simulate": "protocol_defect"}), testProcessPlugin(t, pluginPath), "run:go-defect")
 	assertEngineFailure(t, err, fixture.Cases["plugin_defect"])
-	_, err = engine.Run(plan, map[string]any{"message": "substrate"}, testProcessPlugin(t, "/telic-conformance/missing-plugin"), "run:go-substrate")
+	_, err = engine.Run(plan, MustMarshalJSONValue(map[string]any{"message": "substrate"}), testProcessPlugin(t, "/telic-conformance/missing-plugin"), "run:go-substrate")
 	assertEngineFailure(t, err, fixture.Cases["substrate_failure"])
 }
 
@@ -3442,8 +3450,8 @@ func TestEngineFailureRetryMatrixIsClosed(t *testing.T) {
 	for category, permitted := range allowed {
 		for _, disposition := range dispositions {
 			failure := EngineFailure{
-				Category: category, Phase: "transport", Code: "matrix_test",
-				Message: "matrix test", RetryDisposition: disposition,
+				Category: EngineFailureCategory(category), Phase: EnginePhaseTransport, Code: "matrix_test",
+				Message: "matrix test", RetryDisposition: EngineRetryDisposition(disposition),
 			}
 			err := failure.validate()
 			if permitted[disposition] != (err == nil) {
@@ -3470,7 +3478,7 @@ func TestForgedUnknownOutcomeRetryIsRejectedByRequestClass(t *testing.T) {
 }
 
 func TestJSONResourcePreservesNullValue(t *testing.T) {
-	encoded, err := json.Marshal(JSONResource(nil, nil))
+	encoded, err := json.Marshal(JSONResource(JSONNull(), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3699,16 +3707,22 @@ func TestEngineJSONRejectsInvalidUTF8AndUnpairedSurrogates(t *testing.T) {
 	if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("invalid UTF-8 request started the Engine process: %v", statErr)
 	}
-	if _, err := StartDurableRun("run:test", fixedCandidate(), string([]byte{0xff}), fixtureExecution()); err == nil {
-		t.Fatal("durable input silently replaced invalid UTF-8")
+	if _, err := MarshalJSONValue(string([]byte{0xff})); err == nil {
+		t.Fatal("strict JSON silently replaced invalid UTF-8")
 	}
-	if _, err := CancelDurableRun("cancel:test", "run:test", json.RawMessage(`"\ud800"`)); err == nil {
-		t.Fatal("durable cancellation silently replaced an unpaired surrogate")
+	if _, err := JSONFromRaw(json.RawMessage(`"\ud800"`)); err == nil {
+		t.Fatal("strict JSON silently replaced an unpaired surrogate")
 	}
 	cyclic := map[string]any{}
 	cyclic["self"] = cyclic
-	if _, err := StartDurableRun("run:test", fixedCandidate(), cyclic, fixtureExecution()); err == nil {
-		t.Fatal("durable input accepted a cyclic non-JSON value")
+	if _, err := MarshalJSONValue(cyclic); err == nil {
+		t.Fatal("strict JSON accepted a cyclic non-JSON value")
+	}
+	if _, err := StartDurableRun("run:test", fixedCandidate(), JSONValue{raw: json.RawMessage(`"\ud800"`)}, fixtureExecution()); err == nil {
+		t.Fatal("durable input accepted an unpaired surrogate JSONValue")
+	}
+	if _, err := CancelDurableRun("cancel:test", "run:test", JSONValue{raw: json.RawMessage(`"\ud800"`)}); err == nil {
+		t.Fatal("durable cancellation accepted an unpaired surrogate JSONValue")
 	}
 }
 
@@ -3737,16 +3751,14 @@ func TestCanonicalJSONSizeMatchesRustJCSWithoutHTMLEscaping(t *testing.T) {
 func TestStrictJSONRejectsCallerMarshalersBeforeMutationStarts(t *testing.T) {
 	calls := 0
 	value := invalidTextMarshaler{calls: &calls}
-	if _, err := StartDurableRun("run:text-marshaler", fixedCandidate(), value, fixtureExecution()); err == nil {
-		t.Fatal("durable input accepted a caller-defined TextMarshaler")
+	if _, err := MarshalJSONValue(value); err == nil {
+		t.Fatal("strict JSON accepted a caller-defined TextMarshaler")
 	}
 	if calls != 0 {
 		t.Fatalf("rejected TextMarshaler was invoked %d times", calls)
 	}
-	if _, err := CancelDurableRun(
-		"cancel:text-key", "run:text-key", map[invalidTextMapKey]string{1: "value"},
-	); err == nil {
-		t.Fatal("durable cancellation accepted a TextMarshaler map key")
+	if _, err := MarshalJSONValue(map[invalidTextMapKey]string{1: "value"}); err == nil {
+		t.Fatal("strict JSON accepted a TextMarshaler map key")
 	}
 
 	executable := filepath.Join(t.TempDir(), "engine")
@@ -3754,9 +3766,10 @@ func TestStrictJSONRejectsCallerMarshalersBeforeMutationStarts(t *testing.T) {
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\n: > \"$0.started\"\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err := (CliEngine{Executable: executable}).Run(
-		fixedPlan(), value, testProcessPlugin(t, "/bin/true"), "run:text-marshaler",
-	)
+	err := (CliEngine{Executable: executable}).request(map[string]any{
+		"type": "run", "plan": fixedPlan(), "input": value,
+		"plugin": testProcessPlugin(t, "/bin/true"), "run_id": "run:text-marshaler",
+	}, &struct{}{})
 	requireFailure(t, err, "validation", "invalid_engine_request", "correct_and_retry")
 	if calls != 0 {
 		t.Fatalf("transport preflight invoked rejected TextMarshaler %d times", calls)
@@ -3904,12 +3917,12 @@ func TestCurrentProtocolGenerationsRejectImmediatePredecessors(t *testing.T) {
 }
 
 func TestComponentOutputArtifactKindIsRequiredAndNonNull(t *testing.T) {
-	candidate := NewFlow("component-output-kind", map[string]any{}, map[string]any{}).
+	candidate := NewFlow("component-output-kind", EmptyObjectSchema(), EmptyObjectSchema()).
 		Component(
-			"test.echo", map[string]any{}, map[string]any{}, "telic.component-output/1",
+			"test.echo", EmptyObjectSchema(), EmptyObjectSchema(), ComponentOutputArtifactKind,
 			map[string]string{},
 		).
-		Finish(Expression{"kind": "input"})
+		Finish(InputExpr())
 	encoded := mustRawJSON(t, candidate)
 	var wire map[string]any
 	if err := json.Unmarshal(encoded, &wire); err != nil {
@@ -3955,8 +3968,8 @@ func TestHighLevelDurableEngineForwardsProviderNeutralStoreTarget(t *testing.T) 
 		Transport: transport,
 	}
 	current, err := durable.RunCurrent("run:provider-neutral-store", nil)
-	if err != nil || !rawMessageIsNull(current.Current) {
-		t.Fatalf("provider-neutral Store target did not reach the Engine: current=%s err=%v", current.Current, err)
+	if err != nil || current.Current != nil {
+		t.Fatalf("provider-neutral Store target did not reach the Engine: current=%#v err=%v", current.Current, err)
 	}
 }
 
@@ -4053,7 +4066,7 @@ func TestEngineProcessTargetRequiresCompleteClosedConfiguration(t *testing.T) {
 	}
 	invalid := target
 	invalid.Process.Executable = "relative/plugin"
-	_, err = (CliEngine{Executable: executable}).Run(fixedPlan(), nil, invalid, "run:invalid-target")
+	_, err = (CliEngine{Executable: executable}).Run(fixedPlan(), JSONNull(), invalid, "run:invalid-target")
 	requireFailure(t, err, "validation", "invalid_engine_request", "correct_and_retry")
 	if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("invalid process target started the Engine: %v", statErr)
@@ -4403,10 +4416,10 @@ func TestExecutionOutcomeIdentityAndOrderingFailClosed(t *testing.T) {
 }
 
 func TestSuspendedExecutionMatchesItsRequestedPlanSite(t *testing.T) {
-	wait := map[string]any{"kind": "signal", "key": "signal:test", "consume_once": true}
-	candidate := NewFlow("wait_plan", map[string]any{}, map[string]any{}).
+	wait := SignalWait("signal:test", true)
+	candidate := NewFlow("wait_plan", EmptyObjectSchema(), EmptyObjectSchema()).
 		Wait("wait.test", wait, "value").
-		Finish(Expression{"kind": "input"})
+		Finish(InputExpr())
 	plan := SealedPlan{PlanID: fixedContentID("1"), Candidate: candidate}
 	execution := map[string]any{
 		"status": "suspended",
@@ -4417,12 +4430,12 @@ func TestSuspendedExecutionMatchesItsRequestedPlanSite(t *testing.T) {
 		},
 	}
 	response := map[string]any{"type": "execution_boundary", "execution": execution}
-	if _, err := engineWithSuccess(t, response).Run(plan, nil, testProcessPlugin(t, "/bin/true"), "run:test"); err != nil {
+	if _, err := engineWithSuccess(t, response).Run(plan, JSONNull(), testProcessPlugin(t, "/bin/true"), "run:test"); err != nil {
 		t.Fatalf("matching suspended Plan site was rejected: %v", err)
 	}
 	wrong := cloneWireMap(t, response)
 	wrong["execution"].(map[string]any)["suspension"].(map[string]any)["site_id"] = "wait.forged"
-	_, err := engineWithSuccess(t, wrong).Run(plan, nil, testProcessPlugin(t, "/bin/true"), "run:test")
+	_, err := engineWithSuccess(t, wrong).Run(plan, JSONNull(), testProcessPlugin(t, "/bin/true"), "run:test")
 	requireFailure(t, err, "unknown_world_outcome", "invalid_engine_response", "reconcile")
 }
 
@@ -4499,34 +4512,35 @@ func TestMigrationReceiptEpochAndScopeStackAreClosed(t *testing.T) {
 			"epoch": 1, "execution_fence": 3, "execution_claim": nil, "status": "ready",
 		}, "evidence": artifact,
 	}
-	encode := func(value any) json.RawMessage {
-		encoded, err := json.Marshal(value)
+	decodeOutcome := func(result string, value any) error {
+		encoded, err := json.Marshal(map[string]any{"result": result, "receipt": value})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return encoded
+		var outcome LiveEvolutionOutcome
+		return json.Unmarshal(encoded, &outcome)
 	}
-	if err := (LiveEvolutionOutcome{Result: "migrated", Receipt: encode(receipt)}).validate(); err != nil {
+	if err := decodeOutcome("migrated", receipt); err != nil {
 		t.Fatalf("valid migration receipt rejected: %v", err)
 	}
 	receipt["target_epoch"] = 0
-	if err := (LiveEvolutionOutcome{Result: "migrated", Receipt: encode(receipt)}).validate(); err == nil {
+	if err := decodeOutcome("migrated", receipt); err == nil {
 		t.Fatal("zero migration target epoch was accepted")
 	}
 	receipt["target_epoch"] = 1
 	targetContinuation := receipt["target_continuation"].(map[string]any)
 	targetContinuation["scope_stack"] = []any{}
-	if err := (LiveEvolutionOutcome{Result: "migrated", Receipt: encode(receipt)}).validate(); err == nil {
+	if err := decodeOutcome("migrated", receipt); err == nil {
 		t.Fatal("empty migration target scope stack was accepted")
 	}
 	targetContinuation["scope_stack"] = []any{"scope:root"}
 	binding["kind"] = "test/value"
-	if err := (LiveEvolutionOutcome{Result: "migrated", Receipt: encode(receipt)}).validate(); err == nil {
+	if err := decodeOutcome("migrated", receipt); err == nil {
 		t.Fatal("migration receipt with a non-binding Artifact was accepted")
 	}
 	binding["kind"] = "telic.execution-binding/1"
 	receipt["adapter_id"] = ""
-	if err := (LiveEvolutionOutcome{Result: "migrated", Receipt: encode(receipt)}).validate(); err == nil {
+	if err := decodeOutcome("migrated", receipt); err == nil {
 		t.Fatal("migration receipt with an empty adapter identity was accepted")
 	}
 	legacyInput := map[string]any{
@@ -4543,7 +4557,7 @@ func TestMigrationReceiptEpochAndScopeStackAreClosed(t *testing.T) {
 		"source_witness_id": "sha256:" + strings.Repeat("7", 64),
 		"target_plan":       map[string]any{"plan_id": request["to_plan"], "candidate": fixedCandidate()},
 	}
-	if err := (LiveEvolutionOutcome{Result: "restart_authorized", Receipt: encode(restartReceipt)}).validate(); err == nil {
+	if err := decodeOutcome("restart_authorized", restartReceipt); err == nil {
 		t.Fatal("restart receipt with a legacy input Artifact was accepted")
 	}
 }
@@ -4657,31 +4671,30 @@ func TestCrossLanguageEndToEnd(t *testing.T) {
 		t.Skip("cross-language binaries are not configured")
 	}
 	profile := EffectProfile{
-		Mutation: "observational", Dispatch: "eager", Reconciliation: "queryable",
+		Mutation: MutationObservational, Dispatch: DispatchEager, Reconciliation: ReconciliationQueryable,
 		KeyedIdempotency: true, Irreversible: false,
 	}
-	candidate := NewFlow("cross_language_echo", map[string]any{}, map[string]any{}).
+	candidate := NewFlow("cross_language_echo", EmptyObjectSchema(), EmptyObjectSchema()).
 		Component(
-			"test.echo", map[string]any{}, map[string]any{}, "telic.component-output/1",
+			"test.echo", EmptyObjectSchema(), EmptyObjectSchema(), ComponentOutputArtifactKind,
 			map[string]string{},
 		).
-		EffectContract("test.capture", map[string]any{}, map[string]any{}, profile, map[string]string{}).
+		EffectContract("test.capture", EmptyObjectSchema(), EmptyObjectSchema(), profile, map[string]string{}).
 		Definition(Definition{
-			ID: "echo_subflow", InputSchema: map[string]any{}, OutputSchema: map[string]any{},
+			ID: "echo_subflow", InputSchema: EmptyObjectSchema(), OutputSchema: EmptyObjectSchema(),
 			Body: Region{
-				Steps: []Step{{
-					"id": "call.echo", "op": "call", "component": "test.echo",
-					"input": Expression{"kind": "input"}, "bind": "echoed",
-				}},
-				Result: Expression{"kind": "binding", "name": "echoed"},
+				Steps: []Step{
+					CallStep("call.echo", "test.echo", InputExpr(), "echoed"),
+				},
+				Result: BindingExpr("echoed"),
 			},
 		}).
-		Invoke("invoke.echo-subflow", "echo_subflow", Expression{"kind": "input"}, "echoed").
-		Effect("effect.capture", "test.capture", Expression{"kind": "binding", "name": "echoed"}, "primary", "observed").
+		Invoke("invoke.echo-subflow", "echo_subflow", InputExpr(), "echoed").
+		Effect("effect.capture", "test.capture", BindingExpr("echoed"), "primary", "observed").
 		Scope("scope.finalize", Region{
-			Steps: []Step{}, Result: Expression{"kind": "literal", "value": nil},
+			Steps: []Step{}, Result: NullExpr(),
 		}, "scope_result").
-		Finish(Expression{"kind": "binding", "name": "echoed"})
+		Finish(BindingExpr("echoed"))
 
 	engine := CliEngine{Executable: enginePath}
 	plan, err := engine.Seal(candidate)
@@ -4691,16 +4704,21 @@ func TestCrossLanguageEndToEnd(t *testing.T) {
 	if plan.PlanID != expectedPlanID {
 		t.Fatalf("plan ID %q does not match expected", plan.PlanID)
 	}
-	input := map[string]any{"message": "hello from Go"}
-	execution, err := engine.Run(plan, input, testProcessPlugin(t, pluginPath), "run:go-e2e")
+	type echoMessage struct {
+		Message string `json:"message"`
+	}
+	input := echoMessage{Message: "hello from Go"}
+	inputJSON := MustMarshalJSONValue(input)
+	execution, err := engine.Run(plan, inputJSON, testProcessPlugin(t, pluginPath), "run:go-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if execution.Status != "completed" || execution.Result == nil {
+	if execution.Status != ExecutionStatusCompleted || execution.Result == nil {
 		t.Fatalf("expected completed execution, got %#v", execution)
 	}
-	if !reflect.DeepEqual(execution.Result.Value, input) {
-		t.Fatalf("result %#v does not equal input %#v", execution.Result.Value, input)
+	decodedResult, err := DecodeJSONValue[echoMessage](execution.Result.Value)
+	if err != nil || decodedResult != input {
+		t.Fatalf("result %#v (err=%v) does not equal input %#v", decodedResult, err, input)
 	}
 	if len(execution.Result.Effects) != 1 {
 		t.Fatalf("expected one effect, got %d", len(execution.Result.Effects))
@@ -4722,23 +4740,24 @@ func TestCrossLanguageEndToEnd(t *testing.T) {
 	if laterClockRef.ObservationID == clockRef.ObservationID {
 		t.Fatal("successive issued Clock observations reused one identity")
 	}
-	response, err := durable.Start("run:go-durable-e2e", candidate, input, ExecutionClaimRequest{
+	boundary, err := durable.Start("run:go-durable-e2e", candidate, inputJSON, ExecutionClaimRequest{
 		Owner: "driver:sdk-go", Clock: laterClockRef, TTL: 30,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.Type != "run_boundary" {
-		t.Fatalf("unexpected durable response %q", response.Type)
+	if boundary.Status != DurableBoundaryCompleted || boundary.Result == nil {
+		t.Fatalf("unexpected durable boundary %#v", boundary)
 	}
-	if current, err := (DurableEngine{Store: store, Transport: engine}).RunCurrent("run:go-durable-e2e", nil); err != nil || rawMessageIsNull(current.Current) {
-		t.Fatalf("durable Run-current query failed: %s %v", current.Current, err)
+	if current, err := (DurableEngine{Store: store, Transport: engine}).RunCurrent("run:go-durable-e2e", nil); err != nil || current.Current == nil {
+		t.Fatalf("durable Run-current query failed: %#v %v", current.Current, err)
 	}
 	evolved, err := durable.Evolve(PublishLiveDefinition(
 		"evolve:go:publish", "definition:go:echo", candidate.Definitions[0],
 		[]SubflowReference{},
 	))
-	if err != nil || evolved.Receipt.Outcome.Result != "definition_published" ||
+	if err != nil || evolved.Receipt.Outcome.Result != LiveEvolutionDefinitionPublished ||
+		evolved.Receipt.Outcome.Revision == nil ||
 		evolved.Receipt.Command.EvolutionID != "telic.sdk.live-evolution" {
 		t.Fatalf("durable evolution failed: %#v %v", evolved, err)
 	}
@@ -4748,49 +4767,39 @@ func TestCrossLanguageEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitCandidate := NewFlow("go_durable_wait", map[string]any{}, map[string]any{}).
-		Wait("wait.signal", map[string]any{
-			"kind": "signal", "key": "signal:continue", "consume_once": true,
-		}, "signal_value").
-		Finish(Expression{"kind": "binding", "name": "signal_value"})
-	waitBoundary, err := durable.Start(waitRunID, waitCandidate, nil, ExecutionClaimRequest{
+	waitCandidate := NewFlow("go_durable_wait", EmptyObjectSchema(), EmptyObjectSchema()).
+		Wait("wait.signal", SignalWait("signal:continue", true), "signal_value").
+		Finish(BindingExpr("signal_value"))
+	waitBoundary, err := durable.Start(waitRunID, waitCandidate, JSONNull(), ExecutionClaimRequest{
 		Owner: "driver:sdk-go-wait", Clock: waitClock, TTL: 30,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	boundary, err := rawJSONObject(waitBoundary.Boundary)
-	if err != nil || boundary["status"] != "suspended" {
-		t.Fatalf("durable wait did not suspend: %#v %v", waitBoundary, err)
+	if waitBoundary.Status != DurableBoundarySuspended || waitBoundary.WaitID == "" {
+		t.Fatalf("durable wait did not suspend: %#v", waitBoundary)
 	}
-	waitID, ok := boundary["wait_id"].(string)
-	if !ok {
-		t.Fatalf("durable wait boundary omitted its wait identity: %#v", boundary)
-	}
-	activated, err := durable.Signal(
+	waitID := waitBoundary.WaitID
+	activationReceipt, err := durable.Signal(
 		"activation:go-durable-wait", "signal:continue", []string{waitID},
-		map[string]any{"accepted": true},
+		MustMarshalJSONValue(map[string]any{"accepted": true}),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var activationReceipt WaitActivationReceipt
-	if err := decodeClosedJSON(activated.Receipt, &activationReceipt); err != nil ||
-		activationReceipt.Activation.ActivationID != "activation:go-durable-wait" ||
+	if activationReceipt.Activation.ActivationID != "activation:go-durable-wait" ||
 		!slices.Equal(activationReceipt.AppliedWaitIDs, []string{waitID}) {
-		t.Fatalf("durable wait receipt is incomplete: %#v %v", activationReceipt, err)
+		t.Fatalf("durable wait receipt is incomplete: %#v", activationReceipt)
 	}
-	cancelled, err := durable.Cancel(
-		"cancel:go-durable-wait", waitRunID, map[string]any{"code": "e2e_cleanup"},
+	cancellationReceipt, err := durable.Cancel(
+		"cancel:go-durable-wait", waitRunID, MustMarshalJSONValue(map[string]any{"code": "e2e_cleanup"}),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cancellationReceipt RunCancellationReceipt
-	if err := decodeClosedJSON(cancelled.Receipt, &cancellationReceipt); err != nil ||
-		cancellationReceipt.Command.CancellationID != "cancel:go-durable-wait" ||
+	if cancellationReceipt.Command.CancellationID != "cancel:go-durable-wait" ||
 		cancellationReceipt.Command.RunID != waitRunID {
-		t.Fatalf("durable cancellation receipt is incomplete: %#v %v", cancellationReceipt, err)
+		t.Fatalf("durable cancellation receipt is incomplete: %#v", cancellationReceipt)
 	}
 }
 
@@ -4800,8 +4809,8 @@ func TestMaliciousNestedEngineSuccessFailsClosed(t *testing.T) {
 		t.Skip("malicious Engine conformance is not configured")
 	}
 	_, err := (DurableEngine{Store: DirectoryStore("unused"), Transport: CliEngine{Executable: malicious}}).RunCurrent("run:fake", nil)
-	var failure EngineFailure
-	if !errors.As(err, &failure) || failure.Code != "invalid_engine_response" || failure.Category != "transport_failure" {
+	failure, ok := errors.AsType[EngineFailure](err)
+	if !ok || failure.Code != "invalid_engine_response" || failure.Category != FailureCategoryTransportFailure {
 		t.Fatalf("expected nested response rejection, got %v", err)
 	}
 }
@@ -4812,16 +4821,16 @@ func TestMaliciousEffectBoundaryFailsClosedAsMutationResponseLoss(t *testing.T) 
 		t.Skip("malicious Effect Engine conformance is not configured")
 	}
 	_, err := (CliEngine{Executable: malicious}).Run(
-		fixedPlan(), nil, testProcessPlugin(t, "/bin/true"), "run:malicious-effect",
+		fixedPlan(), JSONNull(), testProcessPlugin(t, "/bin/true"), "run:malicious-effect",
 	)
 	requireFailure(t, err, "unknown_world_outcome", "invalid_engine_response", "reconcile")
 }
 
 func TestFlowFinishReturnsFrozenCandidate(t *testing.T) {
-	builder := NewFlow("frozen", map[string]any{}, map[string]any{})
-	candidate := builder.Finish(Expression{"kind": "input"})
+	builder := NewFlow("frozen", EmptyObjectSchema(), EmptyObjectSchema())
+	candidate := builder.Finish(InputExpr())
 	builder.Component(
-		"later", map[string]any{}, map[string]any{}, "telic.component-output/1",
+		"later", EmptyObjectSchema(), EmptyObjectSchema(), ComponentOutputArtifactKind,
 		map[string]string{"capability": "late"},
 	)
 	if builder.candidate.Components[0].OutputArtifactKind != "telic.component-output/1" {
@@ -4937,7 +4946,7 @@ func TestDurableControlValidatesThroughRustEngine(t *testing.T) {
 	}
 	cancel, err := CancelDurableRun(
 		"cancel:cross-language", "run:cross-language",
-		map[string]any{"code": "operator_request"},
+		MustMarshalJSONValue(map[string]any{"code": "operator_request"}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -4951,16 +4960,16 @@ func TestDurableControlValidatesThroughRustEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cancelReason, fixtureReason any
-	if err := json.Unmarshal(cancel.Reason, &cancelReason); err != nil {
+	if err := json.Unmarshal(cancel.Reason.Raw(), &cancelReason); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(cancelFixture.Reason, &fixtureReason); err != nil {
+	if err := json.Unmarshal(cancelFixture.Reason.Raw(), &fixtureReason); err != nil {
 		t.Fatal(err)
 	}
 	cancelShape := cancel
 	fixtureShape := cancelFixture
-	cancelShape.Reason = nil
-	fixtureShape.Reason = nil
+	cancelShape.Reason = JSONValue{}
+	fixtureShape.Reason = JSONValue{}
 	if !reflect.DeepEqual(cancelShape, fixtureShape) || !reflect.DeepEqual(cancelReason, fixtureReason) {
 		t.Fatalf("durable cancel differs from shared fixture: %#v", cancel)
 	}
@@ -4973,7 +4982,7 @@ func TestDurableControlValidatesThroughRustEngine(t *testing.T) {
 	}
 	activation, err := ActivateDurableSignal(
 		"activation:sdk", "signal:sdk", []string{fixedContentID("b"), fixedContentID("a"), fixedContentID("b")},
-		map[string]any{"accepted": true},
+		MustMarshalJSONValue(map[string]any{"accepted": true}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -5004,17 +5013,15 @@ func TestSharedTerminalDurableBoundariesAreTyped(t *testing.T) {
 			t.Fatalf("terminal response failed typed validation: %v", err)
 		}
 	}
-	var effectNotApplied map[string]any
-	if err := json.Unmarshal(responses[2].Boundary, &effectNotApplied); err != nil ||
-		effectNotApplied["status"] != "effect_not_applied" ||
-		effectNotApplied["intent_id"] != fixedContentID("2") {
-		t.Fatalf("effect-not-applied boundary is not exact: %#v %v", effectNotApplied, err)
+	if responses[2].Boundary == nil ||
+		responses[2].Boundary.Status != DurableBoundaryEffectNotApplied ||
+		responses[2].Boundary.IntentID != fixedContentID("2") {
+		t.Fatalf("effect-not-applied boundary is not exact: %#v", responses[2].Boundary)
 	}
-	var effectUnavailable map[string]any
-	if err := json.Unmarshal(responses[3].Boundary, &effectUnavailable); err != nil ||
-		effectUnavailable["status"] != "effect_unavailable" ||
-		effectUnavailable["intent_id"] != "sha256:c3a4be71f4a6d96059b29599bcb3923e68e8395a6fb515bf4dc8d792f8f5e26d" {
-		t.Fatalf("effect-unavailable boundary is not exact: %#v %v", effectUnavailable, err)
+	if responses[3].Boundary == nil ||
+		responses[3].Boundary.Status != DurableBoundaryEffectUnavailable ||
+		responses[3].Boundary.IntentID != "sha256:c3a4be71f4a6d96059b29599bcb3923e68e8395a6fb515bf4dc8d792f8f5e26d" {
+		t.Fatalf("effect-unavailable boundary is not exact: %#v", responses[3].Boundary)
 	}
 }
 
@@ -5312,41 +5319,30 @@ func canonicalGoJSON(value any) ([]byte, error) {
 
 func TestGoConvergentCriterionScopeSealsToExactCanonicalPlanID(t *testing.T) {
 	const expectedPlanID = "sha256:a120740738d053095a6113477baf000c6c4884e1f3583104b9d1ef8de593d503"
-	candidate := NewFlow("cross_language_convergent_scope", map[string]any{}, map[string]any{}).
-		Component("work.generate", map[string]any{}, map[string]any{}, "telic.component-output/1", map[string]string{}).
-		Component("work.verify", map[string]any{}, map[string]any{}, "telic.component-output/1", map[string]string{}).
+	candidate := NewFlow("cross_language_convergent_scope", EmptyObjectSchema(), EmptyObjectSchema()).
+		Component("work.generate", EmptyObjectSchema(), EmptyObjectSchema(), ComponentOutputArtifactKind, map[string]string{}).
+		Component("work.verify", EmptyObjectSchema(), EmptyObjectSchema(), ComponentOutputArtifactKind, map[string]string{}).
 		Definition(Definition{
 			ID:           "check_criterion",
-			InputSchema:  map[string]any{},
-			OutputSchema: map[string]any{},
+			InputSchema:  EmptyObjectSchema(),
+			OutputSchema: EmptyObjectSchema(),
 			Body: Region{
-				Steps: []Step{{
-					"id":        "call.verify",
-					"op":        "call",
-					"component": "work.verify",
-					"input":     Expression{"kind": "input"},
-					"bind":      "verdict",
-				}},
-				Result: Expression{"kind": "binding", "name": "verdict"},
+				Steps: []Step{
+					CallStep("call.verify", "work.verify", InputExpr(), "verdict"),
+				},
+				Result: BindingExpr("verdict"),
 			},
 		}).
 		ScopeWithConvergence(
 			"scope.converge",
 			Region{
-				Steps: []Step{{
-					"id":        "call.generate",
-					"op":        "call",
-					"component": "work.generate",
-					"input": Expression{
-						"kind": "object",
-						"fields": map[string]any{
-							"ctx":   Expression{"kind": "binding", "name": "convergence_ctx"},
-							"input": Expression{"kind": "input"},
-						},
-					},
-					"bind": "candidate",
-				}},
-				Result: Expression{"kind": "binding", "name": "candidate"},
+				Steps: []Step{
+					CallStep("call.generate", "work.generate", ObjectExpr(map[string]Expression{
+						"ctx":   BindingExpr("convergence_ctx"),
+						"input": InputExpr(),
+					}), "candidate"),
+				},
+				Result: BindingExpr("candidate"),
 			},
 			ConvergenceSpec{
 				MaxAttempts: 3,
@@ -5358,7 +5354,7 @@ func TestGoConvergentCriterionScopeSealsToExactCanonicalPlanID(t *testing.T) {
 			},
 			"converged_result",
 		).
-		Finish(Expression{"kind": "binding", "name": "converged_result"})
+		Finish(BindingExpr("converged_result"))
 
 	canonical, err := canonicalGoJSON(candidate)
 	if err != nil {

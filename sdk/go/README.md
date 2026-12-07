@@ -14,16 +14,16 @@ cd sdk/go && go test ./...
 
 ```go
 engine := telic.CliEngine{}
-candidate := telic.NewFlow("hello", map[string]any{}, map[string]any{}).
+candidate := telic.NewFlow("hello", telic.EmptySchema(), telic.EmptySchema()).
     Component(
         "example.echo",
-        map[string]any{},
-        map[string]any{},
-        "telic.component-output/1",
+        telic.EmptySchema(),
+        telic.EmptySchema(),
+        telic.ComponentOutputArtifactKind,
         map[string]string{"capability": "echo"},
     ).
-    Call("call.echo", "example.echo", telic.Expression{"kind": "input"}, "message").
-    Finish(telic.Expression{"kind": "binding", "name": "message"})
+    Call("call.echo", "example.echo", telic.InputExpr(), "message").
+    Finish(telic.BindingExpr("message"))
 
 plan, err := engine.Seal(candidate)
 
@@ -37,7 +37,8 @@ plugin := telic.ProcessPlugin(telic.EngineProcessConfig{
     MessageLimit:     8 * 1024 * 1024,
     ClosureLimit:     64 * 1024 * 1024,
 })
-outcome, err := engine.Run(plan, map[string]any{"message": "hello"}, plugin, "run:hello")
+input := telic.MustMarshalJSONValue(map[string]string{"message": "hello"})
+outcome, err := engine.Run(plan, input, plugin, "run:hello")
 ```
 
 The fourth `Component` argument is the required Plan-owned output Artifact
@@ -123,3 +124,44 @@ Virtual runtime, archive/migration provider, or complete persistence-receipt
 transport. Rust alone selects work, resolves the pinned Plan, verifies archive
 evidence, and admits claims; these helpers do not add Virtual operations to
 `CliEngine` or `DurableEngine`.
+
+## Strongly Typed Layer 2 Facade & Schema Derivation
+
+The Go module stays on `go 1.26.0` with zero third-party dependencies and exposes
+closed native types across its entire public API:
+
+- Closed AST and schema types (`Schema` supporting Draft 2020-12 boolean and
+  object schemas, `Expression`, `WaitSpec`, `Step`), validated dynamic payloads
+  (`JSONValue`), closed string enum types, and generic `DurableQueryPage[T]`
+  eliminate `map[string]any` and value-level `any` from the public API.
+- `EngineTransport` (`Exchange(EngineRequestSnapshot) (EngineTransportSuccess, error)`)
+  decouples `DurableEngine` and transport helpers (`SealPlan`, `RunPlan`, etc.)
+  from subprocess execution so callers can supply custom or in-memory transports.
+- Layer 2 generics (`TypedFlowBuilder[In, Out]`, `TypedPlanCandidate[In, Out]`,
+  `TypedPlan[In, Out]`, `ComponentRef[In, Out]`, `EffectRef[In, Out]`,
+  `Binding[T]`, `Codec[T]`/`JSONCodec[T]`) and package-level functions
+  (`SealTyped`, `RunTyped`, `StartTyped`, `ResumeTyped`, `TakeoverTyped`,
+  `ReleaseTyped`, `SignalTyped`, `CancelTyped`, `ResolveEffectTyped`,
+  `DecodeResult`, `DecodeArtifact`) emit byte-identical `PlanCandidate` JSON to
+  `FlowBuilder`.
+- Optional stdlib-reflection `SchemaFor[T]()` derives deterministic Draft 2020-12
+  schemas with 53-bit safe integer bounds and rejects channels, functions, and
+  cyclic types. For Plans that must seal to an identical `PlanId` across
+  languages, share explicit Draft 2020-12 JSON Schemas.
+
+### Unreleased `0.1.0` Source Migration Notes
+
+- `Expression`, `WaitSpec`, `Step`, `Schema`, and `JSONValue` replace earlier
+  `map[string]any` / `any` / `json.RawMessage` fields across `FlowBuilder`,
+  `PlanCandidate`, `ExecutionResult`, and durable controls.
+- `DurableEngine.Start`, `Resume`, `Takeover`, and `Release` now return
+  `(DurableBoundary, error)`; `Signal` returns `(WaitActivationReceipt, error)`;
+  `ResolveEffect` returns `(EffectResolutionReceipt, error)`; `Cancel` returns
+  `(RunCancellationReceipt, error)`.
+- `DurableEngine.RunIndexPage` and child page methods return typed
+  `DurableQueryPage[Durable*Summary]` values; `RunCurrent` returns
+  `DurableRunCurrentRead`; `RunItem` returns `DurableRunItemRead`.
+- `DurableEngine.ObserveClock` now returns a structured `*EngineFailure` on
+  validation or transport errors.
+- `DurableEngine.Transport` accepts any `EngineTransport` (defaulting to
+  `CliEngine`).

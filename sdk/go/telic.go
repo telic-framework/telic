@@ -73,15 +73,15 @@ type EngineIssue struct {
 
 // EngineFailure is one closed semantic or transport failure.
 type EngineFailure struct {
-	Category         string        `json:"category"`
-	Phase            string        `json:"phase"`
-	Code             string        `json:"code"`
-	Message          string        `json:"message"`
-	Contract         string        `json:"contract,omitempty"`
-	ContractSide     string        `json:"contract_side,omitempty"`
-	Path             string        `json:"path,omitempty"`
-	Issues           []EngineIssue `json:"issues,omitempty"`
-	RetryDisposition string        `json:"retry_disposition,omitempty"`
+	Category         EngineFailureCategory  `json:"category"`
+	Phase            EnginePhase            `json:"phase"`
+	Code             string                 `json:"code"`
+	Message          string                 `json:"message"`
+	Contract         string                 `json:"contract,omitempty"`
+	ContractSide     EngineContractSide     `json:"contract_side,omitempty"`
+	Path             string                 `json:"path,omitempty"`
+	Issues           []EngineIssue          `json:"issues,omitempty"`
+	RetryDisposition EngineRetryDisposition `json:"retry_disposition,omitempty"`
 }
 
 // Error implements error without requiring callers to parse text.
@@ -97,8 +97,8 @@ func (failure EngineFailure) validate() error {
 	if failure.Contract != "" && !validNonControlUnicodeScalarLength(failure.Contract, 1, 500) {
 		return fmt.Errorf("Engine failure contract is invalid")
 	}
-	if failure.ContractSide != "" && failure.ContractSide != "schema" &&
-		failure.ContractSide != "input" && failure.ContractSide != "output" {
+	if failure.ContractSide != "" && failure.ContractSide != ContractSideSchema &&
+		failure.ContractSide != ContractSideInput && failure.ContractSide != ContractSideOutput {
 		return fmt.Errorf("Engine failure contract side is unknown")
 	}
 	if !validEnginePath(failure.Path) || len(failure.Issues) > 100 {
@@ -111,10 +111,11 @@ func (failure EngineFailure) validate() error {
 			return fmt.Errorf("Engine issue is invalid")
 		}
 	}
-	if failure.RetryDisposition != "" && failure.RetryDisposition != "never" &&
-		failure.RetryDisposition != "correct_and_retry" &&
-		failure.RetryDisposition != "refresh_and_retry" &&
-		failure.RetryDisposition != "retry_same_request" && failure.RetryDisposition != "reconcile" {
+	if failure.RetryDisposition != "" && failure.RetryDisposition != RetryDispositionNever &&
+		failure.RetryDisposition != RetryDispositionCorrectAndRetry &&
+		failure.RetryDisposition != RetryDispositionRefreshAndRetry &&
+		failure.RetryDisposition != RetryDispositionRetrySameRequest &&
+		failure.RetryDisposition != RetryDispositionReconcile {
 		return fmt.Errorf("Engine retry disposition is unknown")
 	}
 	if !validEngineRetryMatrix(failure.Category, failure.RetryDisposition) {
@@ -123,24 +124,24 @@ func (failure EngineFailure) validate() error {
 	return nil
 }
 
-func validEngineRetryMatrix(category, disposition string) bool {
+func validEngineRetryMatrix(category EngineFailureCategory, disposition EngineRetryDisposition) bool {
 	switch category {
-	case "transport_failure", "not_found":
+	case FailureCategoryTransportFailure, FailureCategoryNotFound:
 		return disposition == ""
-	case "validation":
-		return disposition == "correct_and_retry"
-	case "contract_violation", "admission_denied":
-		return disposition == "correct_and_retry" || disposition == "never"
-	case "conflict":
-		return disposition == "refresh_and_retry" || disposition == "never"
-	case "expected_plugin_failure", "plugin_defect", "cancelled":
-		return disposition == "never"
-	case "substrate_failure":
-		return disposition == "retry_same_request"
-	case "timed_out":
-		return disposition == "retry_same_request" || disposition == "refresh_and_retry"
-	case "unknown_world_outcome":
-		return disposition == "reconcile"
+	case FailureCategoryValidation:
+		return disposition == RetryDispositionCorrectAndRetry
+	case FailureCategoryContractViolation, FailureCategoryAdmissionDenied:
+		return disposition == RetryDispositionCorrectAndRetry || disposition == RetryDispositionNever
+	case FailureCategoryConflict:
+		return disposition == RetryDispositionRefreshAndRetry || disposition == RetryDispositionNever
+	case FailureCategoryExpectedPluginFailure, FailureCategoryPluginDefect, FailureCategoryCancelled:
+		return disposition == RetryDispositionNever
+	case FailureCategorySubstrateFailure:
+		return disposition == RetryDispositionRetrySameRequest
+	case FailureCategoryTimedOut:
+		return disposition == RetryDispositionRetrySameRequest || disposition == RetryDispositionRefreshAndRetry
+	case FailureCategoryUnknownWorldOutcome:
+		return disposition == RetryDispositionReconcile
 	default:
 		return false
 	}
@@ -210,25 +211,27 @@ func validateEngineFailureWire(value any) error {
 	return nil
 }
 
-func closedEngineCategory(value string) bool {
+func closedEngineCategory(value EngineFailureCategory) bool {
 	switch value {
-	case "transport_failure", "validation", "contract_violation", "admission_denied", "conflict",
-		"not_found", "expected_plugin_failure", "plugin_defect", "substrate_failure", "cancelled",
-		"timed_out", "unknown_world_outcome":
+	case FailureCategoryTransportFailure, FailureCategoryValidation, FailureCategoryContractViolation,
+		FailureCategoryAdmissionDenied, FailureCategoryConflict, FailureCategoryNotFound,
+		FailureCategoryExpectedPluginFailure, FailureCategoryPluginDefect, FailureCategorySubstrateFailure,
+		FailureCategoryCancelled, FailureCategoryTimedOut, FailureCategoryUnknownWorldOutcome:
 		return true
 	default:
 		return false
 	}
 }
 
-func closedEnginePhase(value string) bool {
+func closedEnginePhase(value EnginePhase) bool {
 	switch value {
-	case "transport", "decode_request", "validate_request", "seal_plan", "verify_plan",
-		"seal_resource", "verify_wait_activation", "verify_durable_command", "observe_clock",
-		"verify_evolution_command", "verify_live_evolution_command", "execute_plan",
-		"execute_durable", "execute_live_evolution",
-		"plugin_describe", "plugin_call", "effect_prepare", "effect_dispatch", "effect_reconcile",
-		"encode_response":
+	case EnginePhaseTransport, EnginePhaseDecodeRequest, EnginePhaseValidateRequest, EnginePhaseSealPlan,
+		EnginePhaseVerifyPlan, EnginePhaseSealResource, EnginePhaseVerifyWaitActivation,
+		EnginePhaseVerifyDurableCommand, EnginePhaseObserveClock, EnginePhaseVerifyEvolutionCommand,
+		EnginePhaseVerifyLiveEvolutionCommand, EnginePhaseExecutePlan, EnginePhaseExecuteDurable,
+		EnginePhaseExecuteLiveEvolution, EnginePhasePluginDescribe, EnginePhasePluginCall,
+		EnginePhaseEffectPrepare, EnginePhaseEffectDispatch, EnginePhaseEffectReconcile,
+		EnginePhaseEncodeResponse:
 		return true
 	default:
 		return false
@@ -264,14 +267,11 @@ func validUnicodeScalarLength(value string, minimum, maximum int) bool {
 	return length >= minimum && length <= maximum
 }
 
-// Expression is one frozen IR expression.
-type Expression map[string]any
-
 // InlineData retains one small resource value.
 type InlineData struct {
 	Encoding string
 	Text     string
-	Value    any
+	Value    JSONValue
 	Data     string
 }
 
@@ -284,12 +284,12 @@ func (data InlineData) MarshalJSON() ([]byte, error) {
 			Text     string `json:"text"`
 		}{data.Encoding, data.Text})
 	case "json":
-		if err := validateGoJSONStrings(reflect.ValueOf(data.Value)); err != nil {
-			return nil, err
+		if data.Value.IsZero() {
+			return nil, fmt.Errorf("inline JSON Resource value is uninitialized")
 		}
 		return json.Marshal(struct {
-			Encoding string `json:"encoding"`
-			Value    any    `json:"value"`
+			Encoding string    `json:"encoding"`
+			Value    JSONValue `json:"value"`
 		}{data.Encoding, data.Value})
 	case "base64":
 		return json.Marshal(struct {
@@ -329,7 +329,14 @@ func (data *InlineData) UnmarshalJSON(input []byte) error {
 		if err := requireExactJSONFields(object, []string{"encoding", "value"}); err != nil {
 			return err
 		}
-		*data = InlineData{Encoding: encoding, Value: object["value"]}
+		var raw struct {
+			Encoding string    `json:"encoding"`
+			Value    JSONValue `json:"value"`
+		}
+		if err := json.Unmarshal(input, &raw); err != nil {
+			return err
+		}
+		*data = InlineData{Encoding: encoding, Value: raw.Value}
 	case "base64":
 		if err := requireExactJSONFields(object, []string{"encoding", "data"}); err != nil {
 			return err
@@ -723,13 +730,13 @@ type VerdictFingerprint struct {
 
 // CriterionVerdict is the closed tri-state verdict produced by a ScopeCriterion definition.
 type CriterionVerdict struct {
-	Status         string              `json:"status"`
-	Evidence       any                 `json:"evidence,omitempty"`
-	Fingerprint    *VerdictFingerprint `json:"fingerprint,omitempty"`
-	Counterexample any                 `json:"counterexample,omitempty"`
-	Diagnostics    string              `json:"diagnostics,omitempty"`
-	Code           string              `json:"code,omitempty"`
-	Reason         string              `json:"reason,omitempty"`
+	Status         CriterionVerdictStatus `json:"status"`
+	Evidence       JSONValue              `json:"evidence,omitzero"`
+	Fingerprint    *VerdictFingerprint    `json:"fingerprint,omitempty"`
+	Counterexample JSONValue              `json:"counterexample,omitzero"`
+	Diagnostics    string                 `json:"diagnostics,omitempty"`
+	Code           string                 `json:"code,omitempty"`
+	Reason         string                 `json:"reason,omitempty"`
 }
 
 // CulminationWitness is the content-addressed witness required to commit a criterion-guarded Scope.
@@ -813,10 +820,10 @@ type ShadowRequest struct {
 
 // PatchOperation declares one exact semantic difference.
 type PatchOperation struct {
-	Kind   string  `json:"kind"`
-	Target string  `json:"target"`
-	Before *string `json:"before"`
-	After  *string `json:"after"`
+	Kind   PatchOperationKind `json:"kind"`
+	Target string             `json:"target"`
+	Before *string            `json:"before"`
+	After  *string            `json:"after"`
 }
 
 // PlanPatch carries a complete reviewed target and exact declared diff.
@@ -849,8 +856,8 @@ type EvolutionCommand struct {
 type SubflowReference struct {
 	LogicalRef      string            `json:"logical_ref"`
 	LocalDefinition string            `json:"local_definition"`
-	InputSchema     map[string]any    `json:"input_schema"`
-	OutputSchema    map[string]any    `json:"output_schema"`
+	InputSchema     Schema            `json:"input_schema"`
+	OutputSchema    Schema            `json:"output_schema"`
 	Strategy        ReferenceStrategy `json:"strategy"`
 }
 
@@ -1062,18 +1069,19 @@ func validatePatchOperations(operations []PatchOperation) error {
 	if len(operations) == 0 {
 		return fmt.Errorf("Plan patch requires a non-empty structural diff")
 	}
-	var previousTarget, previousKind string
+	var previousTarget string
+	var previousKind PatchOperationKind
 	for index, operation := range operations {
-		if !validEvolutionIdentity(operation.Kind) || !validEvolutionIdentity(operation.Target) {
+		if !validEvolutionIdentity(string(operation.Kind)) || !validEvolutionIdentity(operation.Target) {
 			return fmt.Errorf("Plan patch operation identity is invalid")
 		}
 		validShape := false
 		switch operation.Kind {
-		case "add":
+		case PatchOperationAdd:
 			validShape = operation.Before == nil && operation.After != nil && validBareSHA256(*operation.After)
-		case "remove":
+		case PatchOperationRemove:
 			validShape = operation.Before != nil && validBareSHA256(*operation.Before) && operation.After == nil
-		case "replace":
+		case PatchOperationReplace:
 			validShape = operation.Before != nil && operation.After != nil &&
 				validBareSHA256(*operation.Before) && validBareSHA256(*operation.After) &&
 				*operation.Before != *operation.After
@@ -1465,65 +1473,33 @@ type DurableRunItemQuery struct {
 	MaxCanonicalBytes uint64
 }
 
-// DurableQueryPage is one bounded revision/root-pinned summary page.
-type DurableQueryPage struct {
-	ObservedRevision string             `json:"observed_revision"`
-	SourceRoot       string             `json:"source_root"`
-	Items            []json.RawMessage  `json:"items"`
-	NextCursor       *DurablePageCursor `json:"next_cursor"`
-}
-
-// UnmarshalJSON requires a terminal page to retain next_cursor as explicit null.
-func (page *DurableQueryPage) UnmarshalJSON(input []byte) error {
-	value, err := decodeUniqueJSON(input)
-	if err != nil {
-		return err
-	}
-	object, ok := value.(map[string]any)
-	if !ok {
-		return fmt.Errorf("durable query page is not an object")
-	}
-	if err := requireExactJSONFields(object, []string{
-		"observed_revision", "source_root", "items", "next_cursor",
-	}); err != nil {
-		return err
-	}
-	type wire DurableQueryPage
-	var decoded wire
-	if err := decodeClosedValue(value, &decoded); err != nil {
-		return err
-	}
-	*page = DurableQueryPage(decoded)
-	return nil
-}
-
 // DurableCommand is one closed M1 mutation or read-only query.
 type DurableCommand struct {
-	Type              string                  `json:"type"`
-	ControlVersion    string                  `json:"control_version"`
-	RunID             string                  `json:"run_id,omitempty"`
-	Candidate         *PlanCandidate          `json:"candidate,omitempty"`
-	Input             json.RawMessage         `json:"input,omitempty"`
-	ActivationID      string                  `json:"activation_id,omitempty"`
-	Source            *WaitActivationSource   `json:"source,omitempty"`
-	WaitIDs           []string                `json:"wait_ids,omitempty"`
-	Value             json.RawMessage         `json:"value,omitempty"`
-	IntentID          string                  `json:"intent_id,omitempty"`
-	ResolutionID      string                  `json:"resolution_id,omitempty"`
-	ExecutionBinding  *ArtifactRef            `json:"execution_binding,omitempty"`
-	OccurrenceBinding string                  `json:"occurrence_binding,omitempty"`
-	ClaimOwner        string                  `json:"claim_owner,omitempty"`
-	ClaimEpoch        uint64                  `json:"claim_epoch,omitempty"`
-	Resolution        string                  `json:"resolution,omitempty"`
-	CancellationID    string                  `json:"cancellation_id,omitempty"`
-	Reason            json.RawMessage         `json:"reason,omitempty"`
-	ExpectedRevision  *string                 `json:"expected_revision,omitempty"`
-	Cursor            *DurablePageCursor      `json:"cursor,omitempty"`
-	Limit             uint32                  `json:"limit,omitempty"`
-	MaxCanonicalBytes uint64                  `json:"max_canonical_bytes,omitempty"`
-	Selector          *DurableRunItemSelector `json:"selector,omitempty"`
-	ExpectedFence     uint64                  `json:"expected_fence,omitempty"`
-	Execution         *ExecutionClaimRequest  `json:"execution,omitempty"`
+	Type              string                   `json:"type"`
+	ControlVersion    string                   `json:"control_version"`
+	RunID             string                   `json:"run_id,omitempty"`
+	Candidate         *PlanCandidate           `json:"candidate,omitempty"`
+	Input             JSONValue                `json:"input,omitzero"`
+	ActivationID      string                   `json:"activation_id,omitempty"`
+	Source            *WaitActivationSource    `json:"source,omitempty"`
+	WaitIDs           []string                 `json:"wait_ids,omitempty"`
+	Value             JSONValue                `json:"value,omitzero"`
+	IntentID          string                   `json:"intent_id,omitempty"`
+	ResolutionID      string                   `json:"resolution_id,omitempty"`
+	ExecutionBinding  *ArtifactRef             `json:"execution_binding,omitempty"`
+	OccurrenceBinding string                   `json:"occurrence_binding,omitempty"`
+	ClaimOwner        string                   `json:"claim_owner,omitempty"`
+	ClaimEpoch        uint64                   `json:"claim_epoch,omitempty"`
+	Resolution        ReconciliationResolution `json:"resolution,omitempty"`
+	CancellationID    string                   `json:"cancellation_id,omitempty"`
+	Reason            JSONValue                `json:"reason,omitzero"`
+	ExpectedRevision  *string                  `json:"expected_revision,omitempty"`
+	Cursor            *DurablePageCursor       `json:"cursor,omitempty"`
+	Limit             uint32                   `json:"limit,omitempty"`
+	MaxCanonicalBytes uint64                   `json:"max_canonical_bytes,omitempty"`
+	Selector          *DurableRunItemSelector  `json:"selector,omitempty"`
+	ExpectedFence     uint64                   `json:"expected_fence,omitempty"`
+	Execution         *ExecutionClaimRequest   `json:"execution,omitempty"`
 }
 
 func durableCommandFields(commandType string) []string {
@@ -1646,15 +1622,15 @@ type WaitActivationReceipt struct {
 
 // RunCancellationCommand is the complete semantic cancellation retained by its receipt.
 type RunCancellationCommand struct {
-	CancellationID string          `json:"cancellation_id"`
-	RunID          string          `json:"run_id"`
-	Reason         json.RawMessage `json:"reason"`
+	CancellationID string    `json:"cancellation_id"`
+	RunID          string    `json:"run_id"`
+	Reason         JSONValue `json:"reason"`
 }
 
 // RunCancellationBoundary is the canonical terminal boundary retained by a cancellation.
 type RunCancellationBoundary struct {
-	Status string      `json:"status"`
-	Reason ArtifactRef `json:"reason"`
+	Status DurableBoundaryStatus `json:"status"`
+	Reason ArtifactRef           `json:"reason"`
 }
 
 // RunCancellationReceipt retains the complete cancellation command and terminal authority.
@@ -1667,77 +1643,120 @@ type RunCancellationReceipt struct {
 
 // EffectResolutionReceiptCommand is the complete requested terminal reconciliation.
 type EffectResolutionReceiptCommand struct {
-	ResolutionID      string          `json:"resolution_id"`
-	RunID             string          `json:"run_id"`
-	IntentID          string          `json:"intent_id"`
-	ExecutionBinding  ArtifactRef     `json:"execution_binding"`
-	OccurrenceBinding string          `json:"occurrence_binding"`
-	ClaimOwner        string          `json:"claim_owner"`
-	ClaimEpoch        uint64          `json:"claim_epoch"`
-	Resolution        string          `json:"resolution"`
-	Value             json.RawMessage `json:"value"`
+	ResolutionID      string                   `json:"resolution_id"`
+	RunID             string                   `json:"run_id"`
+	IntentID          string                   `json:"intent_id"`
+	ExecutionBinding  ArtifactRef              `json:"execution_binding"`
+	OccurrenceBinding string                   `json:"occurrence_binding"`
+	ClaimOwner        string                   `json:"claim_owner"`
+	ClaimEpoch        uint64                   `json:"claim_epoch"`
+	Resolution        ReconciliationResolution `json:"resolution"`
+	Value             JSONValue                `json:"value"`
 }
 
 // EffectResolutionReceipt retains requested semantics and independent provider truth.
 type EffectResolutionReceipt struct {
 	ReceiptVersion   string                         `json:"receipt_version"`
 	Command          EffectResolutionReceiptCommand `json:"command"`
-	ActualResolution string                         `json:"actual_resolution"`
-	ActualValue      json.RawMessage                `json:"actual_value"`
-	Result           json.RawMessage                `json:"result"`
+	ActualResolution ReconciliationResolution       `json:"actual_resolution"`
+	ActualValue      JSONValue                      `json:"actual_value"`
+	Result           *ArtifactRef                   `json:"result"`
 	ReceiptID        string                         `json:"receipt_id"`
 }
 
 // DurableResponse is the closed stateful M1 result union.
 type DurableResponse struct {
-	Type             string            `json:"type"`
-	Boundary         json.RawMessage   `json:"boundary,omitempty"`
-	Receipt          json.RawMessage   `json:"receipt,omitempty"`
-	Page             *DurableQueryPage `json:"page,omitempty"`
-	RunID            string            `json:"run_id,omitempty"`
-	ObservedRevision string            `json:"observed_revision,omitempty"`
-	SourceRoot       string            `json:"source_root,omitempty"`
-	Current          json.RawMessage   `json:"current,omitempty"`
-	Item             json.RawMessage   `json:"item,omitempty"`
+	Type                    DurableResponseType                         `json:"type"`
+	Boundary                *DurableBoundary                            `json:"boundary,omitempty"`
+	WaitActivationReceipt   *WaitActivationReceipt                      `json:"-"`
+	CancellationReceipt     *RunCancellationReceipt                     `json:"-"`
+	EffectResolutionReceipt *EffectResolutionReceipt                    `json:"-"`
+	RunIndexPage            *DurableQueryPage[DurableRunIndexSummary]   `json:"-"`
+	RunWaitPage             *DurableQueryPage[DurableWaitSummary]       `json:"-"`
+	RunEffectPage           *DurableQueryPage[DurableEffectSummary]     `json:"-"`
+	RunOccurrencePage       *DurableQueryPage[DurableOccurrenceSummary] `json:"-"`
+	RunAttemptPage          *DurableQueryPage[DurableAttemptSummary]    `json:"-"`
+	RunID                   string                                      `json:"run_id,omitempty"`
+	ObservedRevision        string                                      `json:"observed_revision,omitempty"`
+	SourceRoot              string                                      `json:"source_root,omitempty"`
+	Current                 *DurableRunCurrent                          `json:"current,omitempty"`
+	Item                    *DurableRunItem                             `json:"item,omitempty"`
 }
 
-func durableResponseFields(responseType string) []string {
-	return map[string][]string{
-		"run_boundary":        {"type", "boundary"},
-		"wait_activated":      {"type", "receipt"},
-		"run_cancelled":       {"type", "receipt"},
-		"effect_resolved":     {"type", "receipt"},
-		"run_index_page":      {"type", "page"},
-		"run_current":         {"type", "observed_revision", "source_root", "current"},
-		"run_wait_page":       {"type", "run_id", "page"},
-		"run_effect_page":     {"type", "run_id", "page"},
-		"run_occurrence_page": {"type", "run_id", "page"},
-		"run_attempt_page":    {"type", "run_id", "page"},
-		"run_item":            {"type", "run_id", "observed_revision", "source_root", "item"},
+func durableResponseFields(responseType DurableResponseType) []string {
+	return map[DurableResponseType][]string{
+		DurableResponseRunBoundary:       {"type", "boundary"},
+		DurableResponseWaitActivated:     {"type", "receipt"},
+		DurableResponseRunCancelled:      {"type", "receipt"},
+		DurableResponseEffectResolved:    {"type", "receipt"},
+		DurableResponseRunIndexPage:      {"type", "page"},
+		DurableResponseRunCurrent:        {"type", "observed_revision", "source_root", "current"},
+		DurableResponseRunWaitPage:       {"type", "run_id", "page"},
+		DurableResponseRunEffectPage:     {"type", "run_id", "page"},
+		DurableResponseRunOccurrencePage: {"type", "run_id", "page"},
+		DurableResponseRunAttemptPage:    {"type", "run_id", "page"},
+		DurableResponseRunItem:           {"type", "run_id", "observed_revision", "source_root", "item"},
 	}[responseType]
 }
 
 func durableResponseObject(response DurableResponse) (map[string]any, error) {
 	value := map[string]any{"type": response.Type}
 	switch response.Type {
-	case "run_boundary":
+	case DurableResponseRunBoundary:
+		if response.Boundary == nil {
+			return nil, fmt.Errorf("run_boundary durable response requires boundary")
+		}
 		value["boundary"] = response.Boundary
-	case "wait_activated", "run_cancelled", "effect_resolved":
-		value["receipt"] = response.Receipt
-	case "run_index_page":
-		value["page"] = response.Page
-	case "run_current":
+	case DurableResponseWaitActivated:
+		if response.WaitActivationReceipt == nil {
+			return nil, fmt.Errorf("wait_activated durable response requires receipt")
+		}
+		value["receipt"] = response.WaitActivationReceipt
+	case DurableResponseRunCancelled:
+		if response.CancellationReceipt == nil {
+			return nil, fmt.Errorf("run_cancelled durable response requires receipt")
+		}
+		value["receipt"] = response.CancellationReceipt
+	case DurableResponseEffectResolved:
+		if response.EffectResolutionReceipt == nil {
+			return nil, fmt.Errorf("effect_resolved durable response requires receipt")
+		}
+		value["receipt"] = response.EffectResolutionReceipt
+	case DurableResponseRunIndexPage:
+		if response.RunIndexPage == nil {
+			return nil, fmt.Errorf("run_index_page durable response requires page")
+		}
+		value["page"] = response.RunIndexPage
+	case DurableResponseRunCurrent:
 		value["observed_revision"], value["source_root"] = response.ObservedRevision, response.SourceRoot
-		if len(response.Current) == 0 {
+		if response.Current == nil {
 			value["current"] = nil
 		} else {
 			value["current"] = response.Current
 		}
-	case "run_wait_page", "run_effect_page", "run_occurrence_page", "run_attempt_page":
-		value["run_id"], value["page"] = response.RunID, response.Page
-	case "run_item":
+	case DurableResponseRunWaitPage:
+		if response.RunWaitPage == nil {
+			return nil, fmt.Errorf("run_wait_page durable response requires page")
+		}
+		value["run_id"], value["page"] = response.RunID, response.RunWaitPage
+	case DurableResponseRunEffectPage:
+		if response.RunEffectPage == nil {
+			return nil, fmt.Errorf("run_effect_page durable response requires page")
+		}
+		value["run_id"], value["page"] = response.RunID, response.RunEffectPage
+	case DurableResponseRunOccurrencePage:
+		if response.RunOccurrencePage == nil {
+			return nil, fmt.Errorf("run_occurrence_page durable response requires page")
+		}
+		value["run_id"], value["page"] = response.RunID, response.RunOccurrencePage
+	case DurableResponseRunAttemptPage:
+		if response.RunAttemptPage == nil {
+			return nil, fmt.Errorf("run_attempt_page durable response requires page")
+		}
+		value["run_id"], value["page"] = response.RunID, response.RunAttemptPage
+	case DurableResponseRunItem:
 		value["run_id"], value["observed_revision"], value["source_root"] = response.RunID, response.ObservedRevision, response.SourceRoot
-		if len(response.Item) == 0 {
+		if response.Item == nil {
 			value["item"] = nil
 		} else {
 			value["item"] = response.Item
@@ -1771,20 +1790,179 @@ func (response *DurableResponse) UnmarshalJSON(input []byte) error {
 	if !ok {
 		return fmt.Errorf("durable response type is missing")
 	}
-	fields := durableResponseFields(typeName)
+	respType := DurableResponseType(typeName)
+	fields := durableResponseFields(respType)
 	if fields == nil {
 		return fmt.Errorf("durable response variant is unknown")
 	}
 	if err := requireExactJSONFields(object, fields); err != nil {
 		return err
 	}
-	type wire DurableResponse
-	var decoded wire
-	if err := decodeClosedValue(value, &decoded); err != nil {
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(input, &rawFields); err != nil {
 		return err
 	}
-	decodedResponse := DurableResponse(decoded)
-	if err := decodedResponse.validate(); err != nil {
+	decodedResponse := DurableResponse{Type: respType}
+	switch respType {
+	case DurableResponseRunBoundary:
+		if err := validateDurableBoundary(rawFields["boundary"]); err != nil {
+			return err
+		}
+		var boundary DurableBoundary
+		if err := decodeClosedJSON(rawFields["boundary"], &boundary); err != nil {
+			return err
+		}
+		decodedResponse.Boundary = new(boundary)
+	case DurableResponseWaitActivated:
+		if err := validateWaitActivationReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt WaitActivationReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decodedResponse.WaitActivationReceipt = new(receipt)
+	case DurableResponseRunCancelled:
+		if err := validateRunCancellationReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt RunCancellationReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decodedResponse.CancellationReceipt = new(receipt)
+	case DurableResponseEffectResolved:
+		if err := validateEffectResolutionReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt EffectResolutionReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decodedResponse.EffectResolutionReceipt = new(receipt)
+	case DurableResponseRunIndexPage:
+		if err := validateDurableQueryPageRaw(rawFields["page"], DurableRunIndexQuery, "", validateDurableRunIndexSummaryRaw); err != nil {
+			return err
+		}
+		var page DurableQueryPage[DurableRunIndexSummary]
+		if err := decodeClosedJSON(rawFields["page"], &page); err != nil {
+			return err
+		}
+		decodedResponse.RunIndexPage = new(page)
+	case DurableResponseRunCurrent:
+		if err := decodeClosedJSON(rawFields["observed_revision"], &decodedResponse.ObservedRevision); err != nil {
+			return err
+		}
+		if err := decodeClosedJSON(rawFields["source_root"], &decodedResponse.SourceRoot); err != nil {
+			return err
+		}
+		if err := validateDurableQuerySource(decodedResponse.ObservedRevision, decodedResponse.SourceRoot); err != nil {
+			return err
+		}
+		if !rawMessageIsNull(rawFields["current"]) {
+			if err := validateDurableRunCurrentRaw(rawFields["current"]); err != nil {
+				return err
+			}
+			var current DurableRunCurrent
+			if err := decodeClosedJSON(rawFields["current"], &current); err != nil {
+				return err
+			}
+			decodedResponse.Current = new(current)
+		}
+	case DurableResponseRunWaitPage:
+		if err := decodeClosedJSON(rawFields["run_id"], &decodedResponse.RunID); err != nil {
+			return err
+		}
+		if !validRunIdentity(decodedResponse.RunID) {
+			return fmt.Errorf("durable Run page owner is invalid")
+		}
+		if err := validateDurableQueryPageRaw(rawFields["page"], DurableRunWaitsQuery, decodedResponse.RunID, validateDurableWaitSummaryRaw); err != nil {
+			return err
+		}
+		var page DurableQueryPage[DurableWaitSummary]
+		if err := decodeClosedJSON(rawFields["page"], &page); err != nil {
+			return err
+		}
+		decodedResponse.RunWaitPage = new(page)
+	case DurableResponseRunEffectPage:
+		if err := decodeClosedJSON(rawFields["run_id"], &decodedResponse.RunID); err != nil {
+			return err
+		}
+		if !validRunIdentity(decodedResponse.RunID) {
+			return fmt.Errorf("durable Run page owner is invalid")
+		}
+		if err := validateDurableQueryPageRaw(rawFields["page"], DurableRunEffectsQuery, decodedResponse.RunID, validateDurableEffectSummaryRaw); err != nil {
+			return err
+		}
+		var page DurableQueryPage[DurableEffectSummary]
+		if err := decodeClosedJSON(rawFields["page"], &page); err != nil {
+			return err
+		}
+		decodedResponse.RunEffectPage = new(page)
+	case DurableResponseRunOccurrencePage:
+		if err := decodeClosedJSON(rawFields["run_id"], &decodedResponse.RunID); err != nil {
+			return err
+		}
+		if !validRunIdentity(decodedResponse.RunID) {
+			return fmt.Errorf("durable Run page owner is invalid")
+		}
+		if err := validateDurableQueryPageRaw(rawFields["page"], DurableRunOccurrencesQuery, decodedResponse.RunID, validateDurableOccurrenceSummaryRaw); err != nil {
+			return err
+		}
+		var page DurableQueryPage[DurableOccurrenceSummary]
+		if err := decodeClosedJSON(rawFields["page"], &page); err != nil {
+			return err
+		}
+		decodedResponse.RunOccurrencePage = new(page)
+	case DurableResponseRunAttemptPage:
+		if err := decodeClosedJSON(rawFields["run_id"], &decodedResponse.RunID); err != nil {
+			return err
+		}
+		if !validRunIdentity(decodedResponse.RunID) {
+			return fmt.Errorf("durable Run page owner is invalid")
+		}
+		if err := validateDurableQueryPageRaw(rawFields["page"], DurableRunAttemptsQuery, decodedResponse.RunID, validateDurableAttemptSummaryRaw); err != nil {
+			return err
+		}
+		var page DurableQueryPage[DurableAttemptSummary]
+		if err := decodeClosedJSON(rawFields["page"], &page); err != nil {
+			return err
+		}
+		decodedResponse.RunAttemptPage = new(page)
+	case DurableResponseRunItem:
+		if err := decodeClosedJSON(rawFields["run_id"], &decodedResponse.RunID); err != nil {
+			return err
+		}
+		if err := decodeClosedJSON(rawFields["observed_revision"], &decodedResponse.ObservedRevision); err != nil {
+			return err
+		}
+		if err := decodeClosedJSON(rawFields["source_root"], &decodedResponse.SourceRoot); err != nil {
+			return err
+		}
+		if !validRunIdentity(decodedResponse.RunID) {
+			return fmt.Errorf("exact durable Run-item owner is invalid")
+		}
+		if err := validateDurableQuerySource(decodedResponse.ObservedRevision, decodedResponse.SourceRoot); err != nil {
+			return err
+		}
+		if !rawMessageIsNull(rawFields["item"]) {
+			owner, err := validateDurableRunItemRaw(rawFields["item"])
+			if err != nil {
+				return err
+			}
+			if owner != decodedResponse.RunID {
+				return fmt.Errorf("exact durable Run item belongs to a different Run")
+			}
+			var item DurableRunItem
+			if err := decodeClosedJSON(rawFields["item"], &item); err != nil {
+				return err
+			}
+			decodedResponse.Item = new(item)
+		}
+	default:
+		return fmt.Errorf("durable response variant is unknown")
+	}
+	if err := decodedResponse.validateQuerySize(); err != nil {
 		return err
 	}
 	if !wireValuesEqual(value, decodedResponse) {
@@ -1795,64 +1973,25 @@ func (response *DurableResponse) UnmarshalJSON(input []byte) error {
 }
 
 func (response DurableResponse) validate() error {
-	switch response.Type {
-	case "run_boundary":
-		return validateDurableBoundary(response.Boundary)
-	case "wait_activated":
-		return validateWaitActivationReceiptRaw(response.Receipt)
-	case "run_cancelled":
-		return validateRunCancellationReceiptRaw(response.Receipt)
-	case "effect_resolved":
-		return validateEffectResolutionReceiptRaw(response.Receipt)
-	case "run_index_page":
-		return validateDurableQueryPage(response.Page, DurableRunIndexQuery, "", validateDurableRunIndexSummaryRaw)
-	case "run_current":
-		if err := validateDurableQuerySource(response.ObservedRevision, response.SourceRoot); err != nil {
-			return err
-		}
-		if !rawMessageIsNull(response.Current) {
-			if err := validateDurableRunCurrentRaw(response.Current); err != nil {
-				return err
-			}
-		}
-	case "run_wait_page":
-		return validateDurableRunPage(response, DurableRunWaitsQuery, validateDurableWaitSummaryRaw)
-	case "run_effect_page":
-		return validateDurableRunPage(response, DurableRunEffectsQuery, validateDurableEffectSummaryRaw)
-	case "run_occurrence_page":
-		return validateDurableRunPage(response, DurableRunOccurrencesQuery, validateDurableOccurrenceSummaryRaw)
-	case "run_attempt_page":
-		return validateDurableRunPage(response, DurableRunAttemptsQuery, validateDurableAttemptSummaryRaw)
-	case "run_item":
-		if !validRunIdentity(response.RunID) {
-			return fmt.Errorf("exact durable Run-item owner is invalid")
-		}
-		if err := validateDurableQuerySource(response.ObservedRevision, response.SourceRoot); err != nil {
-			return err
-		}
-		if !rawMessageIsNull(response.Item) {
-			owner, err := validateDurableRunItemRaw(response.Item)
-			if err != nil {
-				return err
-			}
-			if owner != response.RunID {
-				return fmt.Errorf("exact durable Run item belongs to a different Run")
-			}
-		}
-	default:
-		return fmt.Errorf("durable response variant is unknown")
+	if _, err := durableResponseObject(response); err != nil {
+		return err
 	}
+	return response.validateQuerySize()
+}
+
+func (response DurableResponse) validateQuerySize() error {
 	encoded, err := json.Marshal(response)
 	if err != nil {
 		return err
 	}
 	limit := maxDurableQueryPageBytes
-	if response.Type == "run_item" {
+	if response.Type == DurableResponseRunItem {
 		limit = maxDurableQueryExactResponseBytes
 	}
-	if slices.Contains([]string{
-		"run_index_page", "run_current", "run_wait_page", "run_effect_page",
-		"run_occurrence_page", "run_attempt_page", "run_item",
+	if slices.Contains([]DurableResponseType{
+		DurableResponseRunIndexPage, DurableResponseRunCurrent, DurableResponseRunWaitPage,
+		DurableResponseRunEffectPage, DurableResponseRunOccurrencePage, DurableResponseRunAttemptPage,
+		DurableResponseRunItem,
 	}, response.Type) && len(encoded) > limit {
 		return fmt.Errorf("durable query response exceeds its canonical byte limit")
 	}
@@ -1948,14 +2087,11 @@ func validateRunCancellationReceiptRaw(raw json.RawMessage) error {
 	if !rawMessageMatchesTyped(raw, receipt) ||
 		receipt.ReceiptVersion != "telic.run-cancellation-receipt/1" ||
 		!validClockIdentity(receipt.Command.CancellationID) ||
-		!validRunIdentity(receipt.Command.RunID) || len(receipt.Command.Reason) == 0 ||
-		!validLowerHexDigest(receipt.ReceiptID) || receipt.Boundary.Status != "cancelled" ||
+		!validRunIdentity(receipt.Command.RunID) || receipt.Command.Reason.IsZero() ||
+		!validLowerHexDigest(receipt.ReceiptID) || receipt.Boundary.Status != DurableBoundaryCancelled ||
 		validateArtifactRef(receipt.Boundary.Reason) != nil ||
 		receipt.Boundary.Reason.Kind != "telic.cancellation-reason/1" {
 		return fmt.Errorf("Run cancellation receipt is invalid")
-	}
-	if _, err := decodeUniqueJSON(receipt.Command.Reason); err != nil {
-		return fmt.Errorf("Run cancellation reason is outside strict JSON")
 	}
 	return nil
 }
@@ -1966,113 +2102,296 @@ func validateEffectResolutionReceiptCommand(command EffectResolutionReceiptComma
 		command.ExecutionBinding.Kind != "telic.execution-binding/1" ||
 		!validSHA256ID(command.OccurrenceBinding) || !validClockIdentity(command.ClaimOwner) ||
 		command.ClaimEpoch == 0 || command.ClaimEpoch > maxExactInteger ||
-		!slices.Contains([]string{"resolved_applied", "resolved_not_applied"}, command.Resolution) ||
-		len(command.Value) == 0 {
+		!slices.Contains([]ReconciliationResolution{ResolutionApplied, ResolutionNotApplied}, command.Resolution) ||
+		command.Value.IsZero() {
 		return fmt.Errorf("effect resolution receipt command is invalid")
 	}
-	if _, err := decodeUniqueJSON(command.Value); err != nil {
-		return fmt.Errorf("effect resolution receipt command value is outside strict JSON")
-	}
-	if command.Resolution == "resolved_not_applied" && !rawMessageIsNull(command.Value) {
+	if command.Resolution == ResolutionNotApplied && !command.Value.IsNull() {
 		return fmt.Errorf("not-applied effect resolution command carries a value")
 	}
 	return nil
 }
 
 func validateEffectResolutionReceiptRaw(raw json.RawMessage) error {
-	var receipt EffectResolutionReceipt
+	var rawFields map[string]json.RawMessage
 	if err := validateClosedRaw(raw, []string{
 		"receipt_version", "command", "actual_resolution", "actual_value", "result",
 		"receipt_id",
-	}, &receipt); err != nil {
+	}, &rawFields); err != nil {
+		return err
+	}
+	var receipt EffectResolutionReceipt
+	if err := decodeClosedJSON(raw, &receipt); err != nil {
 		return err
 	}
 	if !rawMessageMatchesTyped(raw, receipt) ||
 		receipt.ReceiptVersion != "telic.effect-resolution-receipt/1" ||
-		!slices.Contains([]string{"resolved_applied", "resolved_not_applied"}, receipt.ActualResolution) ||
-		len(receipt.ActualValue) == 0 || len(receipt.Result) == 0 ||
+		!slices.Contains([]ReconciliationResolution{ResolutionApplied, ResolutionNotApplied}, receipt.ActualResolution) ||
+		receipt.ActualValue.IsZero() || len(rawFields["result"]) == 0 ||
 		!validLowerHexDigest(receipt.ReceiptID) {
 		return fmt.Errorf("effect resolution receipt is invalid")
 	}
 	if err := validateEffectResolutionReceiptCommand(receipt.Command); err != nil {
 		return err
 	}
-	if _, err := decodeUniqueJSON(receipt.ActualValue); err != nil {
-		return fmt.Errorf("effect resolution actual value is outside strict JSON")
-	}
-	actualValueIsNull := rawMessageIsNull(receipt.ActualValue)
-	applied := receipt.ActualResolution == "resolved_applied"
+	actualValueIsNull := receipt.ActualValue.IsNull()
+	applied := receipt.ActualResolution == ResolutionApplied
 	if !applied && !actualValueIsNull {
 		return fmt.Errorf("effect resolution actual value and result disagree")
 	}
-	return validateEffectResultRaw(receipt.Result, applied)
+	return validateEffectResultRaw(rawFields["result"], applied)
 }
 
 // LiveEvolutionOutcome is one closed durable live-evolution result.
 type LiveEvolutionOutcome struct {
-	Result     string          `json:"result"`
-	Revision   json.RawMessage `json:"revision,omitempty"`
-	Linked     json.RawMessage `json:"linked,omitempty"`
-	Receipt    json.RawMessage `json:"receipt,omitempty"`
-	Edge       json.RawMessage `json:"edge,omitempty"`
-	Pin        *OccurrencePin  `json:"pin,omitempty"`
-	Comparison json.RawMessage `json:"comparison,omitempty"`
-	Transition json.RawMessage `json:"transition,omitempty"`
+	Result             LiveEvolutionOutcomeResult `json:"result"`
+	Revision           *SubflowRevision           `json:"revision,omitempty"`
+	Linked             *LinkedPlan                `json:"linked,omitempty"`
+	PublicationReceipt *LivePublicationReceipt    `json:"-"`
+	MigrationReceipt   *MigrationReceipt          `json:"-"`
+	RestartReceipt     *RestartReceipt            `json:"-"`
+	Edge               *PlanEdge                  `json:"edge,omitempty"`
+	Pin                *OccurrencePin             `json:"pin,omitempty"`
+	Comparison         *ShadowComparison          `json:"comparison,omitempty"`
+	Transition         *RolloutTransition         `json:"transition,omitempty"`
+}
+
+// MarshalJSON emits the exact closed live-evolution outcome wire variant.
+func (outcome LiveEvolutionOutcome) MarshalJSON() ([]byte, error) {
+	if err := outcome.validate(); err != nil {
+		return nil, err
+	}
+	switch outcome.Result {
+	case LiveEvolutionDefinitionPublished:
+		return json.Marshal(struct {
+			Result   LiveEvolutionOutcomeResult `json:"result"`
+			Revision SubflowRevision            `json:"revision"`
+		}{Result: outcome.Result, Revision: *outcome.Revision})
+	case LiveEvolutionTemplateRegistered:
+		return json.Marshal(struct {
+			Result LiveEvolutionOutcomeResult `json:"result"`
+			Linked LinkedPlan                 `json:"linked"`
+		}{Result: outcome.Result, Linked: *outcome.Linked})
+	case LiveEvolutionPublicationApplied:
+		return json.Marshal(struct {
+			Result  LiveEvolutionOutcomeResult `json:"result"`
+			Receipt LivePublicationReceipt     `json:"receipt"`
+		}{Result: outcome.Result, Receipt: *outcome.PublicationReceipt})
+	case LiveEvolutionPatchApplied:
+		return json.Marshal(struct {
+			Result LiveEvolutionOutcomeResult `json:"result"`
+			Edge   PlanEdge                   `json:"edge"`
+		}{Result: outcome.Result, Edge: *outcome.Edge})
+	case LiveEvolutionApplied:
+		return json.Marshal(struct {
+			Result LiveEvolutionOutcomeResult `json:"result"`
+		}{Result: outcome.Result})
+	case LiveEvolutionOccurrenceSelected:
+		return json.Marshal(struct {
+			Result LiveEvolutionOutcomeResult `json:"result"`
+			Pin    OccurrencePin              `json:"pin"`
+		}{Result: outcome.Result, Pin: *outcome.Pin})
+	case LiveEvolutionMigrated:
+		return json.Marshal(struct {
+			Result  LiveEvolutionOutcomeResult `json:"result"`
+			Receipt MigrationReceipt           `json:"receipt"`
+		}{Result: outcome.Result, Receipt: *outcome.MigrationReceipt})
+	case LiveEvolutionRestartAuthorized:
+		return json.Marshal(struct {
+			Result  LiveEvolutionOutcomeResult `json:"result"`
+			Receipt RestartReceipt             `json:"receipt"`
+		}{Result: outcome.Result, Receipt: *outcome.RestartReceipt})
+	case LiveEvolutionShadowRecorded:
+		return json.Marshal(struct {
+			Result     LiveEvolutionOutcomeResult `json:"result"`
+			Comparison ShadowComparison           `json:"comparison"`
+		}{Result: outcome.Result, Comparison: *outcome.Comparison})
+	case LiveEvolutionGateApplied:
+		return json.Marshal(struct {
+			Result     LiveEvolutionOutcomeResult `json:"result"`
+			Transition RolloutTransition          `json:"transition"`
+		}{Result: outcome.Result, Transition: *outcome.Transition})
+	default:
+		return nil, fmt.Errorf("live-evolution outcome variant is unknown")
+	}
+}
+
+// UnmarshalJSON decodes and validates one closed live-evolution outcome variant.
+func (outcome *LiveEvolutionOutcome) UnmarshalJSON(input []byte) error {
+	value, err := decodeUniqueJSON(input)
+	if err != nil {
+		return err
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return fmt.Errorf("live-evolution outcome is not an object")
+	}
+	resultTag, ok := object["result"].(string)
+	if !ok {
+		return fmt.Errorf("live-evolution outcome result tag is missing")
+	}
+	result := LiveEvolutionOutcomeResult(resultTag)
+	expectedFields := map[LiveEvolutionOutcomeResult][]string{
+		LiveEvolutionDefinitionPublished: {"result", "revision"},
+		LiveEvolutionTemplateRegistered:  {"result", "linked"},
+		LiveEvolutionPublicationApplied:  {"result", "receipt"},
+		LiveEvolutionPatchApplied:        {"result", "edge"},
+		LiveEvolutionApplied:             {"result"},
+		LiveEvolutionOccurrenceSelected:  {"result", "pin"},
+		LiveEvolutionMigrated:            {"result", "receipt"},
+		LiveEvolutionRestartAuthorized:   {"result", "receipt"},
+		LiveEvolutionShadowRecorded:      {"result", "comparison"},
+		LiveEvolutionGateApplied:         {"result", "transition"},
+	}[result]
+	if expectedFields == nil {
+		return fmt.Errorf("live-evolution outcome variant is unknown")
+	}
+	if err := requireExactJSONFields(object, expectedFields); err != nil {
+		return err
+	}
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(input, &rawFields); err != nil {
+		return err
+	}
+	decoded := LiveEvolutionOutcome{Result: result}
+	switch result {
+	case LiveEvolutionDefinitionPublished:
+		if err := validateSubflowRevisionRaw(rawFields["revision"]); err != nil {
+			return err
+		}
+		var revision SubflowRevision
+		if err := decodeClosedJSON(rawFields["revision"], &revision); err != nil {
+			return err
+		}
+		decoded.Revision = new(revision)
+	case LiveEvolutionTemplateRegistered:
+		if err := validateLinkedPlanRaw(rawFields["linked"]); err != nil {
+			return err
+		}
+		var linked LinkedPlan
+		if err := decodeClosedJSON(rawFields["linked"], &linked); err != nil {
+			return err
+		}
+		decoded.Linked = new(linked)
+	case LiveEvolutionPublicationApplied:
+		if err := validatePublicationReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt LivePublicationReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decoded.PublicationReceipt = new(receipt)
+	case LiveEvolutionPatchApplied:
+		if err := validatePlanEdgeRaw(rawFields["edge"]); err != nil {
+			return err
+		}
+		var edge PlanEdge
+		if err := decodeClosedJSON(rawFields["edge"], &edge); err != nil {
+			return err
+		}
+		decoded.Edge = new(edge)
+	case LiveEvolutionApplied:
+	case LiveEvolutionOccurrenceSelected:
+		var pin OccurrencePin
+		if err := decodeClosedJSON(rawFields["pin"], &pin); err != nil {
+			return err
+		}
+		if err := validateOccurrencePin(pin); err != nil {
+			return err
+		}
+		decoded.Pin = new(pin)
+	case LiveEvolutionMigrated:
+		if err := validateMigrationReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt MigrationReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decoded.MigrationReceipt = new(receipt)
+	case LiveEvolutionRestartAuthorized:
+		if err := validateRestartReceiptRaw(rawFields["receipt"]); err != nil {
+			return err
+		}
+		var receipt RestartReceipt
+		if err := decodeClosedJSON(rawFields["receipt"], &receipt); err != nil {
+			return err
+		}
+		decoded.RestartReceipt = new(receipt)
+	case LiveEvolutionShadowRecorded:
+		if err := validateShadowComparisonRaw(rawFields["comparison"]); err != nil {
+			return err
+		}
+		var comparison ShadowComparison
+		if err := decodeClosedJSON(rawFields["comparison"], &comparison); err != nil {
+			return err
+		}
+		decoded.Comparison = new(comparison)
+	case LiveEvolutionGateApplied:
+		if err := validateRolloutTransitionRaw(rawFields["transition"]); err != nil {
+			return err
+		}
+		var transition RolloutTransition
+		if err := decodeClosedJSON(rawFields["transition"], &transition); err != nil {
+			return err
+		}
+		decoded.Transition = new(transition)
+	}
+	if !wireValuesEqual(value, decoded) {
+		return fmt.Errorf("live-evolution outcome loses JSON member presence during typed decoding")
+	}
+	*outcome = decoded
+	return nil
 }
 
 func (outcome LiveEvolutionOutcome) validate() error {
-	present := func(value json.RawMessage) bool { return len(value) != 0 }
 	valid := false
 	switch outcome.Result {
-	case "definition_published":
-		valid = present(outcome.Revision)
-	case "template_registered":
-		valid = present(outcome.Linked)
-	case "publication_applied", "migrated", "restart_authorized":
-		valid = present(outcome.Receipt)
-	case "patch_applied":
-		valid = present(outcome.Edge)
-	case "applied":
+	case LiveEvolutionDefinitionPublished:
+		valid = outcome.Revision != nil
+	case LiveEvolutionTemplateRegistered:
+		valid = outcome.Linked != nil
+	case LiveEvolutionPublicationApplied:
+		valid = outcome.PublicationReceipt != nil
+	case LiveEvolutionPatchApplied:
+		valid = outcome.Edge != nil
+	case LiveEvolutionApplied:
 		valid = true
-	case "occurrence_selected":
+	case LiveEvolutionOccurrenceSelected:
 		valid = outcome.Pin != nil
-	case "shadow_recorded":
-		valid = present(outcome.Comparison)
-	case "gate_applied":
-		valid = present(outcome.Transition)
+	case LiveEvolutionMigrated:
+		valid = outcome.MigrationReceipt != nil
+	case LiveEvolutionRestartAuthorized:
+		valid = outcome.RestartReceipt != nil
+	case LiveEvolutionShadowRecorded:
+		valid = outcome.Comparison != nil
+	case LiveEvolutionGateApplied:
+		valid = outcome.Transition != nil
 	}
 	count := 0
-	for _, item := range []bool{present(outcome.Revision), present(outcome.Linked), present(outcome.Receipt), present(outcome.Edge), outcome.Pin != nil, present(outcome.Comparison), present(outcome.Transition)} {
-		if item {
+	for _, present := range []bool{
+		outcome.Revision != nil,
+		outcome.Linked != nil,
+		outcome.PublicationReceipt != nil,
+		outcome.MigrationReceipt != nil,
+		outcome.RestartReceipt != nil,
+		outcome.Edge != nil,
+		outcome.Pin != nil,
+		outcome.Comparison != nil,
+		outcome.Transition != nil,
+	} {
+		if present {
 			count++
 		}
 	}
-	if !valid || (outcome.Result == "applied" && count != 0) || (outcome.Result != "applied" && count != 1) {
+	if !valid || (outcome.Result == LiveEvolutionApplied && count != 0) || (outcome.Result != LiveEvolutionApplied && count != 1) {
 		return fmt.Errorf("live-evolution outcome fields are not closed")
 	}
-	switch outcome.Result {
-	case "definition_published":
-		return validateSubflowRevisionRaw(outcome.Revision)
-	case "template_registered":
-		return validateLinkedPlanRaw(outcome.Linked)
-	case "publication_applied":
-		return validatePublicationReceiptRaw(outcome.Receipt)
-	case "patch_applied":
-		return validatePlanEdgeRaw(outcome.Edge)
-	case "applied":
-		return nil
-	case "occurrence_selected":
+	if outcome.Result == LiveEvolutionOccurrenceSelected {
 		return validateOccurrencePin(*outcome.Pin)
-	case "migrated":
-		return validateMigrationReceiptRaw(outcome.Receipt)
-	case "restart_authorized":
-		return validateRestartReceiptRaw(outcome.Receipt)
-	case "shadow_recorded":
-		return validateShadowComparisonRaw(outcome.Comparison)
-	case "gate_applied":
-		return validateRolloutTransitionRaw(outcome.Transition)
 	}
-	return fmt.Errorf("live-evolution outcome variant is unknown")
+	return nil
 }
 
 // EvolutionStateFamily selects one normalized durable Evolution map.
@@ -3485,13 +3804,17 @@ func addCanonicalJSONSize(total *int, addition int) error {
 	return nil
 }
 
-func validateDurableQueryPage(
-	page *DurableQueryPage,
+func validateDurableQueryPageRaw(
+	raw json.RawMessage,
 	queryKind DurablePageQueryKind,
 	runID string,
 	validateItem func(json.RawMessage) error,
 ) error {
-	if page == nil || page.Items == nil || len(page.Items) > maxDurableQueryPageItems {
+	var page DurableQueryPage[json.RawMessage]
+	if err := decodeClosedJSON(raw, &page); err != nil {
+		return err
+	}
+	if page.Items == nil || len(page.Items) > maxDurableQueryPageItems {
 		return fmt.Errorf("durable query page item count is invalid")
 	}
 	if err := validateDurableQuerySource(page.ObservedRevision, page.SourceRoot); err != nil {
@@ -3546,17 +3869,6 @@ func validateDurableQueryPage(
 
 func equalOptionalString(left, right *string) bool {
 	return left == nil && right == nil || left != nil && right != nil && *left == *right
-}
-
-func validateDurableRunPage(
-	response DurableResponse,
-	queryKind DurablePageQueryKind,
-	validateItem func(json.RawMessage) error,
-) error {
-	if !validRunIdentity(response.RunID) {
-		return fmt.Errorf("durable Run page owner is invalid")
-	}
-	return validateDurableQueryPage(response.Page, queryKind, response.RunID, validateItem)
 }
 
 func continuationExecutionStatus(continuationStatus string, executionStatus json.RawMessage) (string, error) {
@@ -4988,11 +5300,14 @@ func TimerWaitActivation(activationID, timerID, waitID string, result ArtifactRe
 }
 
 // StartDurableRun builds one M1 Run-creation command.
-func StartDurableRun(runID string, candidate PlanCandidate, input any, execution ExecutionClaimRequest) (DurableCommand, error) {
+func StartDurableRun(runID string, candidate PlanCandidate, input JSONValue, execution ExecutionClaimRequest) (DurableCommand, error) {
 	if !validRunIdentity(runID) {
 		return DurableCommand{}, fmt.Errorf("durable Run identity must contain 1..=512 non-control Unicode scalars")
 	}
-	encoded, err := marshalStrictJSONValue(input)
+	if input.IsZero() {
+		return DurableCommand{}, fmt.Errorf("durable start input JSONValue is uninitialized")
+	}
+	encoded, err := input.MarshalJSON()
 	if err != nil {
 		return DurableCommand{}, err
 	}
@@ -5001,7 +5316,7 @@ func StartDurableRun(runID string, candidate PlanCandidate, input any, execution
 		ControlVersion: "telic.durable-control/1",
 		RunID:          runID,
 		Candidate:      &candidate,
-		Input:          encoded,
+		Input:          JSONValue{raw: encoded},
 		Execution:      &execution,
 	}, nil
 }
@@ -5028,7 +5343,7 @@ func TakeoverDurableRun(runID string, expectedFence uint64, execution ExecutionC
 func ActivateDurableSignal(
 	activationID, key string,
 	waitIDs []string,
-	value any,
+	value JSONValue,
 ) (DurableCommand, error) {
 	return activateDurableWait(
 		activationID,
@@ -5041,7 +5356,7 @@ func ActivateDurableSignal(
 // ActivateDurableTimer builds one identified timer-admission command.
 func ActivateDurableTimer(
 	activationID, timerID, waitID string,
-	value any,
+	value JSONValue,
 ) (DurableCommand, error) {
 	return activateDurableWait(
 		activationID,
@@ -5055,14 +5370,17 @@ func activateDurableWait(
 	activationID string,
 	source WaitActivationSource,
 	waitIDs []string,
-	value any,
+	value JSONValue,
 ) (DurableCommand, error) {
 	targets := uniqueSorted(waitIDs)
 	if activationID == "" || len(targets) == 0 ||
 		slices.ContainsFunc(targets, func(target string) bool { return !validSHA256ID(target) }) {
 		return DurableCommand{}, fmt.Errorf("durable activation requires identity and targets")
 	}
-	encoded, err := marshalStrictJSONValue(value)
+	if value.IsZero() {
+		return DurableCommand{}, fmt.Errorf("durable activation value JSONValue is uninitialized")
+	}
+	encoded, err := value.MarshalJSON()
 	if err != nil {
 		return DurableCommand{}, err
 	}
@@ -5072,7 +5390,7 @@ func activateDurableWait(
 		ActivationID:   activationID,
 		Source:         &source,
 		WaitIDs:        targets,
-		Value:          encoded,
+		Value:          JSONValue{raw: encoded},
 	}, nil
 }
 
@@ -5090,18 +5408,21 @@ func ResolveDurableEffect(
 	executionBinding ArtifactRef,
 	occurrenceBinding, claimOwner string,
 	claimEpoch uint64,
-	resolution string,
-	value any,
+	resolution ReconciliationResolution,
+	value JSONValue,
 ) (DurableCommand, error) {
 	if !validClockIdentity(resolutionID) || !validRunIdentity(runID) ||
 		!validSHA256ID(intentID) || validateArtifactRef(executionBinding) != nil ||
 		executionBinding.Kind != "telic.execution-binding/1" ||
 		!validSHA256ID(occurrenceBinding) || !validClockIdentity(claimOwner) ||
 		claimEpoch == 0 || claimEpoch > maxExactInteger ||
-		!slices.Contains([]string{"resolved_applied", "resolved_not_applied"}, resolution) {
+		!slices.Contains([]ReconciliationResolution{ResolutionApplied, ResolutionNotApplied}, resolution) {
 		return DurableCommand{}, fmt.Errorf("durable effect resolution authority is invalid")
 	}
-	encoded, err := marshalStrictJSONValue(value)
+	if value.IsZero() {
+		return DurableCommand{}, fmt.Errorf("durable effect resolution value JSONValue is uninitialized")
+	}
+	encoded, err := value.MarshalJSON()
 	if err != nil {
 		return DurableCommand{}, err
 	}
@@ -5109,22 +5430,25 @@ func ResolveDurableEffect(
 		Type: "resolve_effect", ControlVersion: "telic.durable-control/1",
 		ResolutionID: resolutionID, RunID: runID, IntentID: intentID,
 		ExecutionBinding: &executionBinding, OccurrenceBinding: occurrenceBinding,
-		ClaimOwner: claimOwner, ClaimEpoch: claimEpoch, Resolution: resolution, Value: encoded,
+		ClaimOwner: claimOwner, ClaimEpoch: claimEpoch, Resolution: resolution, Value: JSONValue{raw: encoded},
 	}, nil
 }
 
 // CancelDurableRun builds one provider-independent semantic cancellation.
-func CancelDurableRun(cancellationID, runID string, reason any) (DurableCommand, error) {
+func CancelDurableRun(cancellationID, runID string, reason JSONValue) (DurableCommand, error) {
 	if cancellationID == "" || !validRunIdentity(runID) {
 		return DurableCommand{}, fmt.Errorf("durable cancellation and Run identities are required")
 	}
-	encoded, err := marshalStrictJSONValue(reason)
+	if reason.IsZero() {
+		return DurableCommand{}, fmt.Errorf("durable cancellation reason JSONValue is uninitialized")
+	}
+	encoded, err := reason.MarshalJSON()
 	if err != nil {
 		return DurableCommand{}, err
 	}
 	return DurableCommand{
 		Type: "cancel_run", ControlVersion: "telic.durable-control/1",
-		CancellationID: cancellationID, RunID: runID, Reason: encoded,
+		CancellationID: cancellationID, RunID: runID, Reason: JSONValue{raw: encoded},
 	}, nil
 }
 
@@ -5259,7 +5583,7 @@ func TextResource(text string, annotations map[string]string) ResourceCandidate 
 }
 
 // JSONResource creates one inline structured Resource Candidate.
-func JSONResource(value any, annotations map[string]string) ResourceCandidate {
+func JSONResource(value JSONValue, annotations map[string]string) ResourceCandidate {
 	return ResourceCandidate{
 		ResourceVersion: "telic.resource/1",
 		Shape:           "inline",
@@ -5287,18 +5611,18 @@ func ExternalResource(shape, mediaType string, integrity ResourceIntegrity, mani
 
 // EffectProfile describes provider-neutral effect behavior.
 type EffectProfile struct {
-	Mutation         string `json:"mutation"`
-	Dispatch         string `json:"dispatch"`
-	Reconciliation   string `json:"reconciliation"`
-	KeyedIdempotency bool   `json:"keyed_idempotency"`
-	Irreversible     bool   `json:"irreversible"`
+	Mutation         MutationKind       `json:"mutation"`
+	Dispatch         DispatchPolicy     `json:"dispatch"`
+	Reconciliation   ReconciliationMode `json:"reconciliation"`
+	KeyedIdempotency bool               `json:"keyed_idempotency"`
+	Irreversible     bool               `json:"irreversible"`
 }
 
 // Contract declares one abstract operation.
 type Contract struct {
 	ID                 string            `json:"id"`
-	InputSchema        map[string]any    `json:"input_schema"`
-	OutputSchema       map[string]any    `json:"output_schema"`
+	InputSchema        Schema            `json:"input_schema"`
+	OutputSchema       Schema            `json:"output_schema"`
 	OutputArtifactKind string            `json:"output_artifact_kind"`
 	Requirements       map[string]string `json:"requirements"`
 }
@@ -5306,14 +5630,11 @@ type Contract struct {
 // EffectContract declares one abstract world effect.
 type EffectContract struct {
 	ID           string            `json:"id"`
-	InputSchema  map[string]any    `json:"input_schema"`
-	OutputSchema map[string]any    `json:"output_schema"`
+	InputSchema  Schema            `json:"input_schema"`
+	OutputSchema Schema            `json:"output_schema"`
 	Profile      EffectProfile     `json:"profile"`
 	Requirements map[string]string `json:"requirements"`
 }
-
-// Step is a closed IR step encoded with operation-specific fields.
-type Step map[string]any
 
 // Region is a structured sequence and result.
 type Region struct {
@@ -5323,10 +5644,10 @@ type Region struct {
 
 // Definition is one named Flow definition.
 type Definition struct {
-	ID           string         `json:"id"`
-	InputSchema  map[string]any `json:"input_schema"`
-	OutputSchema map[string]any `json:"output_schema"`
-	Body         Region         `json:"body"`
+	ID           string `json:"id"`
+	InputSchema  Schema `json:"input_schema"`
+	OutputSchema Schema `json:"output_schema"`
+	Body         Region `json:"body"`
 }
 
 // PlanCandidate is the frozen language-neutral plan proposal.
@@ -5379,24 +5700,24 @@ func validateSealedPlanWire(plan SealedPlan) error {
 		return fmt.Errorf("sealed Plan identity or candidate is invalid")
 	}
 	for _, contract := range plan.Candidate.Components {
-		if !validPlanWireID(contract.ID) || contract.InputSchema == nil ||
-			contract.OutputSchema == nil || !validArtifactKind(contract.OutputArtifactKind) ||
+		if !validPlanWireID(contract.ID) || !contract.InputSchema.IsValid() ||
+			!contract.OutputSchema.IsValid() || !validArtifactKind(contract.OutputArtifactKind) ||
 			contract.Requirements == nil {
 			return fmt.Errorf("sealed Plan component contract is invalid")
 		}
 	}
 	for _, contract := range plan.Candidate.Effects {
-		if !validPlanWireID(contract.ID) || contract.InputSchema == nil ||
-			contract.OutputSchema == nil || contract.Requirements == nil ||
-			!slices.Contains([]string{"observational", "mutating"}, contract.Profile.Mutation) ||
-			!slices.Contains([]string{"eager", "on_scope_commit", "explicit"}, contract.Profile.Dispatch) ||
-			!slices.Contains([]string{"queryable", "externally_attested", "human", "impossible"}, contract.Profile.Reconciliation) {
+		if !validPlanWireID(contract.ID) || !contract.InputSchema.IsValid() ||
+			!contract.OutputSchema.IsValid() || contract.Requirements == nil ||
+			!slices.Contains([]MutationKind{MutationObservational, MutationMutating}, contract.Profile.Mutation) ||
+			!slices.Contains([]DispatchPolicy{DispatchEager, DispatchOnScopeCommit, DispatchExplicit}, contract.Profile.Dispatch) ||
+			!slices.Contains([]ReconciliationMode{ReconciliationQueryable, ReconciliationExternallyAttested, ReconciliationHuman, ReconciliationImpossible}, contract.Profile.Reconciliation) {
 			return fmt.Errorf("sealed Plan Effect contract is invalid")
 		}
 	}
 	for _, definition := range plan.Candidate.Definitions {
-		if !validPlanWireID(definition.ID) || definition.InputSchema == nil ||
-			definition.OutputSchema == nil {
+		if !validPlanWireID(definition.ID) || !definition.InputSchema.IsValid() ||
+			!definition.OutputSchema.IsValid() {
 			return fmt.Errorf("sealed Plan definition identity is invalid")
 		}
 		if err := validatePlanRegionWire(definition.Body); err != nil {
@@ -5482,363 +5803,170 @@ func validatePlanCandidateWire(candidate PlanCandidate) error {
 }
 
 func validateRegistryStepWire(step Step) error {
-	op, ok := step["op"].(string)
-	if !ok {
-		return fmt.Errorf("subflow definition operation tag is invalid")
-	}
-	fields := []string{"id", "op"}
-	stringFields := []string{"id"}
-	switch op {
-	case "call":
-		fields = append(fields, "component", "input")
-		stringFields = append(stringFields, "component")
-	case "invoke":
-		fields = append(fields, "definition", "input")
-		stringFields = append(stringFields, "definition")
-	case "wait":
-		fields = append(fields, "wait")
-	case "effect":
-		fields = append(fields, "effect", "input", "occurrence")
-		stringFields = append(stringFields, "effect", "occurrence")
-	case "scope":
-		fields = append(fields, "body")
-		if _, present := step["convergence"]; present {
-			fields = append(fields, "convergence")
+	switch step.Op {
+	case OperationKindCall:
+		if step.Input == nil {
+			return fmt.Errorf("subflow definition call input is missing")
 		}
-		if _, present := step["criterion"]; present {
-			fields = append(fields, "criterion")
+		return validateRegistryExpressionWire(*step.Input)
+	case OperationKindInvoke:
+		if step.Input == nil {
+			return fmt.Errorf("subflow definition invoke input is missing")
 		}
+		return validateRegistryExpressionWire(*step.Input)
+	case OperationKindEffect:
+		if step.Input == nil {
+			return fmt.Errorf("subflow definition effect input is missing")
+		}
+		return validateRegistryExpressionWire(*step.Input)
+	case OperationKindWait:
+		if step.Wait == nil {
+			return fmt.Errorf("subflow definition wait is missing")
+		}
+		return validateRegistryWaitSpec(*step.Wait)
+	case OperationKindScope:
+		if step.Body == nil {
+			return fmt.Errorf("subflow definition scope body is missing")
+		}
+		if err := validateScopeModifiersTyped(step, false); err != nil {
+			return err
+		}
+		return validateRegistryRegionWire(*step.Body)
 	default:
-		return fmt.Errorf("subflow definition operation %q is not a wire operation", op)
-	}
-	if _, present := step["bind"]; present {
-		fields = append(fields, "bind")
-		stringFields = append(stringFields, "bind")
-	}
-	if err := requireExactJSONFields(step, fields); err != nil {
-		return err
-	}
-	for _, field := range stringFields {
-		if _, ok := step[field].(string); !ok {
-			return fmt.Errorf("subflow definition operation %s is invalid", field)
-		}
-	}
-	if input, present := step["input"]; present {
-		expression, ok := input.(map[string]any)
-		if !ok {
-			return fmt.Errorf("subflow definition operation input is invalid")
-		}
-		if err := validateRegistryExpressionWire(Expression(expression)); err != nil {
-			return err
-		}
-	}
-	switch op {
-	case "wait":
-		wait, ok := step["wait"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("subflow definition wait is invalid")
-		}
-		return validateRegistryWaitWire(wait)
-	case "scope":
-		body, ok := step["body"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("subflow definition scope body is invalid")
-		}
-		var region Region
-		if err := decodeClosedValue(body, &region); err != nil {
-			return err
-		}
-		if err := validateScopeModifiersWire(step, false); err != nil {
-			return err
-		}
-		return validateRegistryRegionWire(region)
-	default:
-		return nil
+		return fmt.Errorf("subflow definition operation %q is not a wire operation", step.Op)
 	}
 }
 
-func validateRegistryWaitWire(wait map[string]any) error {
-	kind, ok := wait["kind"].(string)
-	if !ok {
-		return fmt.Errorf("subflow definition wait tag is invalid")
-	}
-	var fields []string
-	switch kind {
-	case "signal":
-		fields = []string{"kind", "key", "consume_once"}
-		if _, ok := wait["key"].(string); !ok {
-			return fmt.Errorf("subflow definition signal wait is invalid")
+func validateRegistryWaitSpec(wait WaitSpec) error {
+	switch wait.Kind {
+	case WaitSpecKindSignal, WaitSpecKindTimer:
+		return nil
+	case WaitSpecKindInput:
+		if wait.Schema == nil || !wait.Schema.IsValid() {
+			return fmt.Errorf("subflow definition input wait schema is invalid")
 		}
-		if _, ok := wait["consume_once"].(bool); !ok {
-			return fmt.Errorf("subflow definition signal wait is invalid")
-		}
-	case "timer":
-		fields = []string{"kind", "timer_id"}
-		if _, ok := wait["timer_id"].(string); !ok {
-			return fmt.Errorf("subflow definition timer wait is invalid")
-		}
-	case "input":
-		fields = []string{"kind", "correlation", "schema"}
-		if _, ok := wait["correlation"].(string); !ok {
-			return fmt.Errorf("subflow definition input wait is invalid")
-		}
+		return nil
 	default:
-		return fmt.Errorf("subflow definition wait %q is not a wire wait", kind)
+		return fmt.Errorf("subflow definition wait %q is not a wire wait", wait.Kind)
 	}
-	return requireExactJSONFields(wait, fields)
 }
 
 func validateRegistryExpressionWire(expression Expression) error {
-	kind, ok := expression["kind"].(string)
-	if !ok {
-		return fmt.Errorf("subflow definition expression tag is invalid")
-	}
-	switch kind {
-	case "input":
-		return requireExactJSONFields(expression, []string{"kind"})
-	case "literal":
-		return requireExactJSONFields(expression, []string{"kind", "value"})
-	case "binding":
-		if err := requireExactJSONFields(expression, []string{"kind", "name"}); err != nil {
-			return err
-		}
-		if _, ok := expression["name"].(string); !ok {
-			return fmt.Errorf("subflow definition binding expression is invalid")
+	switch expression.Kind {
+	case ExpressionKindInput, ExpressionKindBinding:
+		return nil
+	case ExpressionKindLiteral:
+		if expression.Value.IsZero() {
+			return fmt.Errorf("subflow definition literal expression is invalid")
 		}
 		return nil
-	case "object":
-		if err := requireExactJSONFields(expression, []string{"kind", "fields"}); err != nil {
-			return err
-		}
-		fields, ok := expression["fields"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("subflow definition object expression is invalid")
-		}
-		for _, value := range fields {
-			nested, ok := value.(map[string]any)
-			if !ok {
-				return fmt.Errorf("subflow definition object field expression is invalid")
-			}
-			if err := validateRegistryExpressionWire(Expression(nested)); err != nil {
+	case ExpressionKindObject:
+		for _, nested := range expression.Fields {
+			if err := validateRegistryExpressionWire(nested); err != nil {
 				return err
 			}
 		}
 		return nil
-	case "array":
-		if err := requireExactJSONFields(expression, []string{"kind", "items"}); err != nil {
-			return err
-		}
-		items, ok := expression["items"].([]any)
-		if !ok {
-			return fmt.Errorf("subflow definition array expression is invalid")
-		}
-		for _, value := range items {
-			nested, ok := value.(map[string]any)
-			if !ok {
-				return fmt.Errorf("subflow definition array item expression is invalid")
-			}
-			if err := validateRegistryExpressionWire(Expression(nested)); err != nil {
+	case ExpressionKindArray:
+		for _, nested := range expression.Items {
+			if err := validateRegistryExpressionWire(nested); err != nil {
 				return err
 			}
 		}
 		return nil
 	default:
-		return fmt.Errorf("subflow definition expression %q is invalid", kind)
+		return fmt.Errorf("subflow definition expression %q is invalid", expression.Kind)
 	}
 }
 
-func validateScopeModifiersWire(step Step, admitted bool) error {
-	if rawConv, present := step["convergence"]; present {
-		conv, ok := rawConv.(map[string]any)
-		if !ok {
-			return fmt.Errorf("scope convergence is not an object")
-		}
-		convFields := []string{"max_attempts"}
-		if _, hasBind := conv["context_bind"]; hasBind {
-			convFields = append(convFields, "context_bind")
-		}
-		if err := requireExactJSONFields(conv, convFields); err != nil {
-			return err
-		}
-		switch v := conv["max_attempts"].(type) {
-		case json.Number:
-			parsed, err := parseSafeJSONUint(v, true)
-			if err != nil || parsed > uint64(MaxScopeAttempts) {
-				return fmt.Errorf("scope convergence max_attempts is invalid")
-			}
-		case float64:
-			if math.Trunc(v) != v || v < 1 || v > float64(MaxScopeAttempts) {
-				return fmt.Errorf("scope convergence max_attempts is invalid")
-			}
-		default:
+func validateScopeModifiersTyped(step Step, admitted bool) error {
+	if step.Convergence != nil {
+		if step.Convergence.MaxAttempts < 1 || step.Convergence.MaxAttempts > MaxScopeAttempts {
 			return fmt.Errorf("scope convergence max_attempts is invalid")
 		}
-		if rawBind, hasBind := conv["context_bind"]; hasBind {
-			bind, ok := rawBind.(string)
-			if !ok || (admitted && !validPlanWireID(bind)) {
-				return fmt.Errorf("scope convergence context_bind is invalid")
-			}
+		if step.Convergence.ContextBind != "" && admitted && !validPlanWireID(step.Convergence.ContextBind) {
+			return fmt.Errorf("scope convergence context_bind is invalid")
 		}
 	}
-	if rawCrit, present := step["criterion"]; present {
-		crit, ok := rawCrit.(map[string]any)
-		if !ok {
-			return fmt.Errorf("scope criterion is not an object")
-		}
-		critFields := []string{"definition"}
-		if _, hasInd := crit["independent_binding"]; hasInd {
-			critFields = append(critFields, "independent_binding")
-		}
-		if err := requireExactJSONFields(crit, critFields); err != nil {
-			return err
-		}
-		def, ok := crit["definition"].(string)
-		if !ok || (admitted && !validPlanWireID(def)) {
+	if step.Criterion != nil {
+		if admitted && !validPlanWireID(step.Criterion.Definition) {
 			return fmt.Errorf("scope criterion definition is invalid")
-		}
-		if rawInd, hasInd := crit["independent_binding"]; hasInd {
-			if _, ok := rawInd.(bool); !ok {
-				return fmt.Errorf("scope criterion independent_binding is invalid")
-			}
 		}
 	}
 	return nil
 }
 
 func validatePlanStepWire(step Step) error {
-	op, ok := step["op"].(string)
-	if !ok {
-		return fmt.Errorf("sealed Plan operation tag is invalid")
+	if !validPlanWireID(step.ID) {
+		return fmt.Errorf("sealed Plan operation id is invalid")
 	}
-	fields := []string{"id", "op"}
-	stringFields := []string{"id"}
-	switch op {
-	case "call":
-		fields = append(fields, "component", "input")
-		stringFields = append(stringFields, "component")
-	case "invoke":
-		fields = append(fields, "definition", "input")
-		stringFields = append(stringFields, "definition")
-	case "wait":
-		fields = append(fields, "wait")
-	case "effect":
-		fields = append(fields, "effect", "input", "occurrence")
-		stringFields = append(stringFields, "effect", "occurrence")
-	case "scope":
-		fields = append(fields, "body")
-		if _, present := step["convergence"]; present {
-			fields = append(fields, "convergence")
+	if step.Bind != nil && !validPlanWireID(*step.Bind) {
+		return fmt.Errorf("sealed Plan operation bind is invalid")
+	}
+	switch step.Op {
+	case OperationKindCall:
+		if !validPlanWireID(step.Component) || step.Input == nil {
+			return fmt.Errorf("sealed Plan call operation is invalid")
 		}
-		if _, present := step["criterion"]; present {
-			fields = append(fields, "criterion")
+		return validatePlanExpressionWire(*step.Input)
+	case OperationKindInvoke:
+		if !validPlanWireID(step.Definition) || step.Input == nil {
+			return fmt.Errorf("sealed Plan invoke operation is invalid")
 		}
+		return validatePlanExpressionWire(*step.Input)
+	case OperationKindEffect:
+		if !validPlanWireID(step.Effect) || !validPlanWireID(step.Occurrence) || step.Input == nil {
+			return fmt.Errorf("sealed Plan effect operation is invalid")
+		}
+		return validatePlanExpressionWire(*step.Input)
+	case OperationKindWait:
+		if step.Wait == nil {
+			return fmt.Errorf("sealed Plan wait is missing")
+		}
+		return validateWaitSpec(*step.Wait)
+	case OperationKindScope:
+		if step.Body == nil {
+			return fmt.Errorf("sealed Plan scope body is missing")
+		}
+		if err := validateScopeModifiersTyped(step, true); err != nil {
+			return err
+		}
+		return validatePlanRegionWire(*step.Body)
 	default:
-		return fmt.Errorf("sealed Plan operation %q is not a wire operation", op)
-	}
-	if _, present := step["bind"]; present {
-		fields = append(fields, "bind")
-		stringFields = append(stringFields, "bind")
-	}
-	if err := requireExactJSONFields(step, fields); err != nil {
-		return err
-	}
-	for _, field := range stringFields {
-		value, ok := step[field].(string)
-		if !ok || !validPlanWireID(value) {
-			return fmt.Errorf("sealed Plan operation %s is invalid", field)
-		}
-	}
-	if input, present := step["input"]; present {
-		expression, ok := input.(map[string]any)
-		if !ok {
-			return fmt.Errorf("sealed Plan operation input is invalid")
-		}
-		if err := validatePlanExpressionWire(Expression(expression)); err != nil {
-			return err
-		}
-	}
-	switch op {
-	case "wait":
-		wait, ok := step["wait"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("sealed Plan wait is invalid")
-		}
-		return validateWaitSpec(wait)
-	case "scope":
-		body, ok := step["body"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("sealed Plan scope body is invalid")
-		}
-		var region Region
-		if err := decodeClosedValue(body, &region); err != nil {
-			return err
-		}
-		if err := validateScopeModifiersWire(step, true); err != nil {
-			return err
-		}
-		return validatePlanRegionWire(region)
-	default:
-		return nil
+		return fmt.Errorf("sealed Plan operation %q is not a wire operation", step.Op)
 	}
 }
 
 func validatePlanExpressionWire(expression Expression) error {
-	kind, ok := expression["kind"].(string)
-	if !ok {
-		return fmt.Errorf("sealed Plan expression tag is invalid")
-	}
-	switch kind {
-	case "input":
-		return requireExactJSONFields(expression, []string{"kind"})
-	case "literal":
-		return requireExactJSONFields(expression, []string{"kind", "value"})
-	case "binding":
-		if err := requireExactJSONFields(expression, []string{"kind", "name"}); err != nil {
-			return err
+	switch expression.Kind {
+	case ExpressionKindInput:
+		return nil
+	case ExpressionKindLiteral:
+		if expression.Value.IsZero() {
+			return fmt.Errorf("sealed Plan literal expression is invalid")
 		}
-		name, ok := expression["name"].(string)
-		if !ok || !validPlanWireID(name) {
+		return nil
+	case ExpressionKindBinding:
+		if !validPlanWireID(expression.Name) {
 			return fmt.Errorf("sealed Plan binding expression is invalid")
 		}
 		return nil
-	case "object":
-		if err := requireExactJSONFields(expression, []string{"kind", "fields"}); err != nil {
-			return err
-		}
-		fields, ok := expression["fields"].(map[string]any)
-		if !ok {
-			return fmt.Errorf("sealed Plan object expression is invalid")
-		}
-		for _, value := range fields {
-			nested, ok := value.(map[string]any)
-			if !ok {
-				return fmt.Errorf("sealed Plan object field expression is invalid")
-			}
-			if err := validatePlanExpressionWire(Expression(nested)); err != nil {
+	case ExpressionKindObject:
+		for _, nested := range expression.Fields {
+			if err := validatePlanExpressionWire(nested); err != nil {
 				return err
 			}
 		}
 		return nil
-	case "array":
-		if err := requireExactJSONFields(expression, []string{"kind", "items"}); err != nil {
-			return err
-		}
-		items, ok := expression["items"].([]any)
-		if !ok {
-			return fmt.Errorf("sealed Plan array expression is invalid")
-		}
-		for _, value := range items {
-			nested, ok := value.(map[string]any)
-			if !ok {
-				return fmt.Errorf("sealed Plan array item expression is invalid")
-			}
-			if err := validatePlanExpressionWire(Expression(nested)); err != nil {
+	case ExpressionKindArray:
+		for _, nested := range expression.Items {
+			if err := validatePlanExpressionWire(nested); err != nil {
 				return err
 			}
 		}
 		return nil
 	default:
-		return fmt.Errorf("sealed Plan expression %q is invalid", kind)
+		return fmt.Errorf("sealed Plan expression %q is invalid", expression.Kind)
 	}
 }
 
@@ -5856,23 +5984,23 @@ func validRegistryIdentity(value string) bool {
 
 // ExecutionResult is a terminal Embedded-profile result.
 type ExecutionResult struct {
-	RunID             string   `json:"run_id"`
-	PlanID            string   `json:"plan_id"`
-	Value             any      `json:"value"`
-	ProjectionDigest  string   `json:"projection_digest"`
-	PreconditionToken string   `json:"precondition_token"`
-	Effects           []string `json:"effects"`
+	RunID             string    `json:"run_id"`
+	PlanID            string    `json:"plan_id"`
+	Value             JSONValue `json:"value"`
+	ProjectionDigest  string    `json:"projection_digest"`
+	PreconditionToken string    `json:"precondition_token"`
+	Effects           []string  `json:"effects"`
 }
 
 // SuspensionBoundary is a typed wait boundary without a resumable Embedded continuation.
 type SuspensionBoundary struct {
-	RunID        string         `json:"run_id"`
-	PlanID       string         `json:"plan_id"`
-	DefinitionID string         `json:"definition_id"`
-	InvocationID string         `json:"invocation_id"`
-	SiteID       string         `json:"site_id"`
-	Wait         map[string]any `json:"wait"`
-	ResultBind   *string        `json:"result_bind"`
+	RunID        string   `json:"run_id"`
+	PlanID       string   `json:"plan_id"`
+	DefinitionID string   `json:"definition_id"`
+	InvocationID string   `json:"invocation_id"`
+	SiteID       string   `json:"site_id"`
+	Wait         WaitSpec `json:"wait"`
+	ResultBind   *string  `json:"result_bind"`
 }
 
 // EffectReleaseBoundary identifies exact explicit Effects requiring caller release.
@@ -5891,13 +6019,13 @@ type EffectReconciliationBoundary struct {
 
 // ExecutionOutcome is the closed Embedded execution boundary.
 type ExecutionOutcome struct {
-	Status         string                        `json:"status"`
+	Status         ExecutionStatus               `json:"status"`
 	Result         *ExecutionResult              `json:"result,omitempty"`
 	Suspension     *SuspensionBoundary           `json:"suspension,omitempty"`
 	Release        *EffectReleaseBoundary        `json:"release,omitempty"`
 	Reconciliation *EffectReconciliationBoundary `json:"reconciliation,omitempty"`
 	ScopeID        string                        `json:"scope_id,omitempty"`
-	ScopeAttempt   uint32                        `json:"scope_attempt,omitempty"`
+	ScopeAttempt   uint32                        `json:"scope_attempt,omitzero"`
 	Verdict        *ArtifactRef                  `json:"verdict,omitempty"`
 	Code           string                        `json:"code,omitempty"`
 	Reason         string                        `json:"reason,omitempty"`
@@ -6035,13 +6163,13 @@ func validateExecutionPayload(status string, outcome ExecutionOutcome) error {
 			return fmt.Errorf("suspension result binding is empty")
 		}
 		var waitIdentity string
-		switch boundary.Wait["kind"] {
-		case "signal":
-			waitIdentity, _ = boundary.Wait["key"].(string)
-		case "timer":
-			waitIdentity, _ = boundary.Wait["timer_id"].(string)
-		case "input":
-			waitIdentity, _ = boundary.Wait["correlation"].(string)
+		switch boundary.Wait.Kind {
+		case WaitSpecKindSignal:
+			waitIdentity = boundary.Wait.Key
+		case WaitSpecKindTimer:
+			waitIdentity = boundary.Wait.TimerID
+		case WaitSpecKindInput:
+			waitIdentity = boundary.Wait.Correlation
 		}
 		if !validEngineWireIdentity(waitIdentity) {
 			return fmt.Errorf("suspension wait identity is invalid")
@@ -6070,40 +6198,29 @@ func validateExecutionPayload(status string, outcome ExecutionOutcome) error {
 	return nil
 }
 
-func validateWaitSpec(wait map[string]any) error {
-	kind, ok := wait["kind"].(string)
-	if !ok {
-		return fmt.Errorf("wait contract kind is missing")
-	}
-	var fields []string
-	switch kind {
-	case "signal":
-		fields = []string{"kind", "key", "consume_once"}
-		if key, ok := wait["key"].(string); !ok || key == "" {
+func validateWaitSpec(wait WaitSpec) error {
+	switch wait.Kind {
+	case WaitSpecKindSignal:
+		if wait.Key == "" {
 			return fmt.Errorf("signal wait key is invalid")
 		}
-		if _, ok := wait["consume_once"].(bool); !ok {
-			return fmt.Errorf("signal wait consume_once is invalid")
-		}
-	case "timer":
-		fields = []string{"kind", "timer_id"}
-		if timerID, ok := wait["timer_id"].(string); !ok || timerID == "" {
+		return nil
+	case WaitSpecKindTimer:
+		if wait.TimerID == "" {
 			return fmt.Errorf("timer wait identity is invalid")
 		}
-	case "input":
-		fields = []string{"kind", "correlation", "schema"}
-		if correlation, ok := wait["correlation"].(string); !ok || correlation == "" {
+		return nil
+	case WaitSpecKindInput:
+		if wait.Correlation == "" {
 			return fmt.Errorf("input wait correlation is invalid")
 		}
-		switch wait["schema"].(type) {
-		case map[string]any, bool:
-		default:
+		if wait.Schema == nil || !wait.Schema.IsValid() {
 			return fmt.Errorf("input wait schema is invalid")
 		}
+		return nil
 	default:
-		return fmt.Errorf("unsupported wait contract %q", kind)
+		return fmt.Errorf("unsupported wait contract %q", wait.Kind)
 	}
-	return requireExactJSONFields(wait, fields)
 }
 
 func validateMigrationRequest(request MigrationRequest) error {
@@ -6334,7 +6451,7 @@ type FlowBuilder struct {
 }
 
 // NewFlow creates a Flow builder.
-func NewFlow(name string, inputSchema, outputSchema map[string]any) *FlowBuilder {
+func NewFlow(name string, inputSchema, outputSchema Schema) *FlowBuilder {
 	return &FlowBuilder{candidate: PlanCandidate{
 		IRVersion:  "telic.ir/1",
 		Name:       name,
@@ -6345,14 +6462,14 @@ func NewFlow(name string, inputSchema, outputSchema map[string]any) *FlowBuilder
 			ID:           "main",
 			InputSchema:  inputSchema,
 			OutputSchema: outputSchema,
-			Body:         Region{Steps: []Step{}, Result: Expression{"kind": "literal", "value": nil}},
+			Body:         Region{Steps: []Step{}, Result: NullExpr()},
 		}},
 		Metadata: map[string]string{},
 	}}
 }
 
 // Component declares an abstract component.
-func (builder *FlowBuilder) Component(id string, inputSchema, outputSchema map[string]any, outputArtifactKind string, requirements map[string]string) *FlowBuilder {
+func (builder *FlowBuilder) Component(id string, inputSchema, outputSchema Schema, outputArtifactKind string, requirements map[string]string) *FlowBuilder {
 	builder.candidate.Components = append(builder.candidate.Components, Contract{
 		ID: id, InputSchema: inputSchema, OutputSchema: outputSchema,
 		OutputArtifactKind: outputArtifactKind, Requirements: cloneStrings(requirements),
@@ -6361,7 +6478,7 @@ func (builder *FlowBuilder) Component(id string, inputSchema, outputSchema map[s
 }
 
 // EffectContract declares an abstract world effect.
-func (builder *FlowBuilder) EffectContract(id string, inputSchema, outputSchema map[string]any, profile EffectProfile, requirements map[string]string) *FlowBuilder {
+func (builder *FlowBuilder) EffectContract(id string, inputSchema, outputSchema Schema, profile EffectProfile, requirements map[string]string) *FlowBuilder {
 	builder.candidate.Effects = append(builder.candidate.Effects, EffectContract{
 		ID: id, InputSchema: inputSchema, OutputSchema: outputSchema, Profile: profile, Requirements: cloneStrings(requirements),
 	})
@@ -6371,9 +6488,7 @@ func (builder *FlowBuilder) EffectContract(id string, inputSchema, outputSchema 
 // Call appends a component call.
 func (builder *FlowBuilder) Call(site, component string, input Expression, bind string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	entry.Body.Steps = append(entry.Body.Steps, Step{
-		"id": site, "op": "call", "component": component, "input": input, "bind": bind,
-	})
+	entry.Body.Steps = append(entry.Body.Steps, CallStep(site, component, input, bind))
 	return builder
 }
 
@@ -6386,60 +6501,42 @@ func (builder *FlowBuilder) Definition(definition Definition) *FlowBuilder {
 // Invoke appends one reusable definition invocation.
 func (builder *FlowBuilder) Invoke(site, definition string, input Expression, bind string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	entry.Body.Steps = append(entry.Body.Steps, Step{
-		"id": site, "op": "invoke", "definition": definition, "input": input, "bind": bind,
-	})
+	entry.Body.Steps = append(entry.Body.Steps, InvokeStep(site, definition, input, bind))
 	return builder
 }
 
 // Effect appends an external effect with an optional eager-observation result binding.
 func (builder *FlowBuilder) Effect(site, effect string, input Expression, occurrence string, bind ...string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	step := Step{
-		"id": site, "op": "effect", "effect": effect, "input": input, "occurrence": occurrence,
-	}
-	if len(bind) > 0 {
-		step["bind"] = bind[0]
-	}
-	entry.Body.Steps = append(entry.Body.Steps, step)
+	entry.Body.Steps = append(entry.Body.Steps, EffectStep(site, effect, input, occurrence, bind...))
 	return builder
 }
 
 // Wait appends a durable suspension boundary.
-func (builder *FlowBuilder) Wait(site string, wait map[string]any, bind ...string) *FlowBuilder {
+func (builder *FlowBuilder) Wait(site string, wait WaitSpec, bind ...string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	step := Step{"id": site, "op": "wait", "wait": wait}
-	if len(bind) > 0 {
-		step["bind"] = bind[0]
-	}
-	entry.Body.Steps = append(entry.Body.Steps, step)
+	entry.Body.Steps = append(entry.Body.Steps, WaitStep(site, wait, bind...))
 	return builder
 }
 
 // Scope appends a structured auto-commit scope.
 func (builder *FlowBuilder) Scope(site string, body Region, bind string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	entry.Body.Steps = append(entry.Body.Steps, Step{
-		"id": site, "op": "scope", "body": body, "bind": bind,
-	})
+	entry.Body.Steps = append(entry.Body.Steps, ScopeStep(site, body, bind))
 	return builder
 }
 
 // ScopeWithCriterion appends a criterion-guarded nested scope (single-attempt culmination).
 func (builder *FlowBuilder) ScopeWithCriterion(site string, body Region, criterion ScopeCriterion, bind string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	entry.Body.Steps = append(entry.Body.Steps, Step{
-		"id": site, "op": "scope", "body": body, "criterion": criterion, "bind": bind,
-	})
+	entry.Body.Steps = append(entry.Body.Steps, ScopeWithCriterionStep(site, body, criterion, bind))
 	return builder
 }
 
 // ScopeWithConvergence appends a bounded-convergence, criterion-guarded nested scope.
 func (builder *FlowBuilder) ScopeWithConvergence(site string, body Region, convergence ConvergenceSpec, criterion ScopeCriterion, bind string) *FlowBuilder {
 	entry := &builder.candidate.Definitions[0]
-	entry.Body.Steps = append(entry.Body.Steps, Step{
-		"id": site, "op": "scope", "body": body, "convergence": convergence, "criterion": criterion, "bind": bind,
-	})
+	entry.Body.Steps = append(entry.Body.Steps, ScopeWithConvergenceStep(site, body, convergence, criterion, bind))
 	return builder
 }
 
@@ -6919,28 +7016,12 @@ func validateEngineEvolutionTarget(target EngineEvolutionTarget, command LiveEvo
 
 // Seal validates and content-addresses a candidate.
 func (engine CliEngine) Seal(candidate PlanCandidate) (SealedPlan, error) {
-	var response struct {
-		Type string     `json:"type"`
-		Plan SealedPlan `json:"plan"`
-	}
-	err := engine.request(map[string]any{"type": "seal", "candidate": candidate}, &response)
-	if err == nil && response.Type != "sealed" {
-		err = unexpectedEngineResponse("sealed", response.Type)
-	}
-	return response.Plan, err
+	return SealPlan(engine, candidate)
 }
 
 // SealResource validates and seals a Resource Candidate with the Rust engine.
 func (engine CliEngine) SealResource(candidate ResourceCandidate) (ResourceHandle, error) {
-	var response struct {
-		Type     string         `json:"type"`
-		Resource ResourceHandle `json:"resource"`
-	}
-	err := engine.request(map[string]any{"type": "seal_resource", "candidate": candidate}, &response)
-	if err == nil && response.Type != "sealed_resource" {
-		err = unexpectedEngineResponse("sealed_resource", response.Type)
-	}
-	return response.Resource, err
+	return SealResourceWithTransport(engine, candidate)
 }
 
 // VerifyWaitActivation validates a signal or timer delivery with the Rust engine.
@@ -6949,7 +7030,7 @@ func (engine CliEngine) VerifyWaitActivation(activation WaitActivation) (WaitAct
 		Type       string         `json:"type"`
 		Activation WaitActivation `json:"activation"`
 	}
-	err := engine.request(map[string]any{
+	err := exchangeEngineRequest(engine, map[string]any{
 		"type": "verify_wait_activation", "activation": activation,
 	}, &response)
 	if err == nil && response.Type != "verified_wait_activation" {
@@ -6964,7 +7045,7 @@ func (engine CliEngine) VerifyDurableCommand(command DurableCommand) (DurableCom
 		Type    string         `json:"type"`
 		Command DurableCommand `json:"command"`
 	}
-	err := engine.request(map[string]any{
+	err := exchangeEngineRequest(engine, map[string]any{
 		"type": "verify_durable_command", "command": command,
 	}, &response)
 	if err == nil && response.Type != "verified_durable_command" {
@@ -6975,22 +7056,7 @@ func (engine CliEngine) VerifyDurableCommand(command DurableCommand) (DurableCom
 
 // ObserveClock issues one retained logical Clock reference for a Run.
 func (engine CliEngine) ObserveClock(target EngineClockTarget, runID string) (ClockObservationResult, error) {
-	if !validRunIdentity(runID) || validateEngineClockTarget(target) != nil {
-		return ClockObservationResult{}, validationFailure(
-			"invalid_engine_request", "Clock observation request is invalid",
-		)
-	}
-	var response struct {
-		Type   string                 `json:"type"`
-		Result ClockObservationResult `json:"result"`
-	}
-	err := engine.request(map[string]any{
-		"type": "observe_clock", "target": target, "run_id": runID,
-	}, &response)
-	if err == nil && response.Type != "clock_observed" {
-		err = unexpectedEngineResponse("clock_observed", response.Type)
-	}
-	return response.Result, err
+	return ObserveClockWithTransport(engine, target, runID)
 }
 
 func validateResourceHandle(resource ResourceHandle) error {
@@ -7293,7 +7359,7 @@ func validateDurableCommandResponse(command DurableCommand) error {
 	valid := false
 	switch command.Type {
 	case "start_run":
-		valid = validRunIdentity(command.RunID) && command.Candidate != nil && len(command.Input) != 0 && validExecutionClaimRequest(command.Execution)
+		valid = validRunIdentity(command.RunID) && command.Candidate != nil && !command.Input.IsZero() && validExecutionClaimRequest(command.Execution)
 	case "resume_run":
 		valid = validRunIdentity(command.RunID) && validExecutionClaimRequest(command.Execution)
 	case "takeover_run":
@@ -7301,7 +7367,7 @@ func validateDurableCommandResponse(command DurableCommand) error {
 	case "activate_wait":
 		valid = command.ActivationID != "" && command.Source != nil && len(command.WaitIDs) != 0 &&
 			validateStrictlySortedContentIDs(command.WaitIDs, "durable activation target") == nil &&
-			len(command.Value) != 0
+			!command.Value.IsZero()
 	case "release_effect":
 		valid = validSHA256ID(command.IntentID) && validExecutionClaimRequest(command.Execution)
 	case "resolve_effect":
@@ -7311,11 +7377,11 @@ func validateDurableCommandResponse(command DurableCommand) error {
 			command.ExecutionBinding.Kind == "telic.execution-binding/1" &&
 			validSHA256ID(command.OccurrenceBinding) && validClockIdentity(command.ClaimOwner) &&
 			command.ClaimEpoch > 0 && command.ClaimEpoch <= maxExactInteger &&
-			slices.Contains([]string{"resolved_applied", "resolved_not_applied"}, command.Resolution) &&
-			len(command.Value) != 0 &&
-			(command.Resolution != "resolved_not_applied" || rawMessageIsNull(command.Value))
+			slices.Contains([]ReconciliationResolution{ResolutionApplied, ResolutionNotApplied}, command.Resolution) &&
+			!command.Value.IsZero() &&
+			(command.Resolution != ResolutionNotApplied || command.Value.IsNull())
 	case "cancel_run":
-		valid = command.CancellationID != "" && validRunIdentity(command.RunID) && len(command.Reason) != 0
+		valid = command.CancellationID != "" && validRunIdentity(command.RunID) && !command.Reason.IsZero()
 	case "run_current":
 		valid = validRunIdentity(command.RunID) && validOptionalContentID(command.ExpectedRevision)
 	case "run_index_page", "run_wait_page", "run_effect_page", "run_occurrence_page", "run_attempt_page":
@@ -7443,42 +7509,7 @@ func (engine CliEngine) VerifyLiveEvolutionCommand(
 
 // ExecuteDurable submits one stateful command to a durable Rust domain.
 func (engine CliEngine) ExecuteDurable(target EngineDurableTarget, command DurableCommand) (DurableResponse, error) {
-	if err := validateDurableCommandResponse(command); err != nil {
-		return DurableResponse{}, validationFailure(
-			"invalid_engine_request", "durable command failed local validation",
-		)
-	}
-	if err := validateEngineDurableTarget(target, command); err != nil {
-		return DurableResponse{}, validationFailure(
-			"invalid_engine_request", "durable target failed local validation",
-		)
-	}
-	expectedStartPlanID := ""
-	if command.Type == "start_run" {
-		sealed, err := engine.Seal(*command.Candidate)
-		if err != nil {
-			return DurableResponse{}, err
-		}
-		expectedStartPlanID = sealed.PlanID
-	}
-	var response struct {
-		Type     string          `json:"type"`
-		Response DurableResponse `json:"response"`
-	}
-	request := map[string]any{
-		"type": "execute_durable", "target": target, "command": command,
-	}
-	err := engine.request(request, &response)
-	if err == nil && response.Type != "durable_executed" {
-		err = unexpectedEngineResponse("durable_executed", response.Type)
-	}
-	if err == nil {
-		err = validateDurableResponseForCommand(command, response.Response, expectedStartPlanID)
-		if err != nil {
-			err = responseLossFailure(request, "invalid_engine_response")
-		}
-	}
-	return response.Response, err
+	return ExecuteDurableWithTransport(engine, target, command)
 }
 
 // ExecuteLiveEvolution submits one atomic command to durable evolution authority.
@@ -7486,52 +7517,7 @@ func (engine CliEngine) ExecuteLiveEvolution(
 	target EngineEvolutionTarget, evolutionID string,
 	command LiveEvolutionCommand,
 ) (EvolutionCommit, error) {
-	if !validWireIdentity(evolutionID) {
-		return EvolutionCommit{}, validationFailure(
-			"invalid_engine_request", "evolution identity failed local validation",
-		)
-	}
-	if err := validateLiveEvolutionCommandForSubmission(command); err != nil {
-		return EvolutionCommit{}, validationFailure(
-			"invalid_engine_request", "live-evolution command failed local validation",
-		)
-	}
-	if err := validateEngineEvolutionTarget(target, command); err != nil {
-		return EvolutionCommit{}, validationFailure(
-			"invalid_engine_request", "live-evolution target failed local validation",
-		)
-	}
-	expectedTargetPlanID := ""
-	if command.Operation == "apply" && command.Command != nil &&
-		command.Command.Operation == "apply_patch" && command.Command.Patch != nil {
-		sealedTarget, err := engine.Seal(command.Command.Patch.Target)
-		if err != nil {
-			return EvolutionCommit{}, err
-		}
-		expectedTargetPlanID = sealedTarget.PlanID
-	}
-
-	var response struct {
-		Type   string          `json:"type"`
-		Commit EvolutionCommit `json:"commit"`
-	}
-	request := map[string]any{
-		"type": "execute_live_evolution", "target": target,
-		"evolution_id": evolutionID, "command": command,
-	}
-	err := engine.request(request, &response)
-	if err == nil && response.Type != "live_evolution_executed" {
-		err = unexpectedEngineResponse("live_evolution_executed", response.Type)
-	}
-	if err == nil && expectedTargetPlanID != "" {
-		var edge struct {
-			ToPlan string `json:"to_plan"`
-		}
-		if decodeErr := json.Unmarshal(response.Commit.Receipt.Outcome.Edge, &edge); decodeErr != nil || edge.ToPlan != expectedTargetPlanID {
-			err = responseLossFailure(request, "invalid_engine_response")
-		}
-	}
-	return response.Commit, err
+	return ExecuteLiveEvolutionWithTransport(engine, target, evolutionID, command)
 }
 
 func validateLiveEvolutionCommandForSubmission(command LiveEvolutionCommand) error {
@@ -7560,16 +7546,26 @@ type DurableEngine struct {
 	MigrationAdapter        *EngineMigrationProviderTarget
 	ShadowDriver            *EngineShadowProviderTarget
 	TargetExecutionBindings map[string]EnginePluginTarget
-	Transport               CliEngine
+	Transport               EngineTransport
 	EvolutionID             string
+}
+
+func (engine DurableEngine) transport() EngineTransport {
+	return resolveTransport(engine.Transport)
 }
 
 // ObserveClock issues one exact retained Clock reference for a later command.
 func (engine DurableEngine) ObserveClock(runID string) (ClockObservationRef, error) {
 	if engine.Clock == nil {
-		return ClockObservationRef{}, fmt.Errorf("durable Clock target is missing")
+		return ClockObservationRef{}, EngineFailure{
+			Category:         FailureCategoryValidation,
+			Phase:            EnginePhaseObserveClock,
+			Code:             "missing_clock_provider",
+			Message:          "durable Clock observation requires an exact Clock target",
+			RetryDisposition: RetryDispositionCorrectAndRetry,
+		}
 	}
-	result, err := engine.Transport.ObserveClock(*engine.Clock, runID)
+	result, err := ObserveClockWithTransport(engine.transport(), *engine.Clock, runID)
 	if err != nil {
 		return ClockObservationRef{}, err
 	}
@@ -7584,130 +7580,187 @@ func (engine DurableEngine) ObserveClock(runID string) (ClockObservationRef, err
 	return result.Observation, nil
 }
 
-// Start creates or idempotently reopens one Run.
-func (engine DurableEngine) Start(runID string, candidate PlanCandidate, input any, execution ExecutionClaimRequest) (DurableResponse, error) {
+// Start creates or idempotently reopens one Run and returns its durable boundary.
+func (engine DurableEngine) Start(runID string, candidate PlanCandidate, input JSONValue, execution ExecutionClaimRequest) (DurableBoundary, error) {
 	command, err := StartDurableRun(runID, candidate, input, execution)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable start command is invalid")
+		return DurableBoundary{}, validationFailure("invalid_engine_request", "durable start command is invalid")
 	}
-	return engine.submit(command)
+	return engine.submitBoundary(command)
 }
 
 // RunIndexPage reads one bounded revision-pinned page of Run summaries.
-func (engine DurableEngine) RunIndexPage(options DurablePageQueryOptions) (DurableQueryPage, error) {
+func (engine DurableEngine) RunIndexPage(options DurablePageQueryOptions) (DurableQueryPage[DurableRunIndexSummary], error) {
 	command, err := QueryDurableRunIndexPage(options)
 	if err != nil {
-		return DurableQueryPage{}, validationFailure("invalid_engine_request", "durable Run-index query is invalid")
+		return DurableQueryPage[DurableRunIndexSummary]{}, validationFailure("invalid_engine_request", "durable Run-index query is invalid")
 	}
-	return engine.queryPage(command, "run_index_page")
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableQueryPage[DurableRunIndexSummary]{}, err
+	}
+	if response.Type != DurableResponseRunIndexPage || response.RunIndexPage == nil {
+		return DurableQueryPage[DurableRunIndexSummary]{}, unexpectedEngineResponse(string(DurableResponseRunIndexPage), string(response.Type))
+	}
+	return *response.RunIndexPage, nil
 }
 
 // RunCurrent reads one bounded semantic Run-current projection.
-func (engine DurableEngine) RunCurrent(runID string, expectedRevision *string) (DurableResponse, error) {
+func (engine DurableEngine) RunCurrent(runID string, expectedRevision *string) (DurableRunCurrentRead, error) {
 	command, err := QueryDurableRunCurrent(runID, expectedRevision)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable Run-current query is invalid")
+		return DurableRunCurrentRead{}, validationFailure("invalid_engine_request", "durable Run-current query is invalid")
 	}
 	response, err := engine.submit(command)
-	if err == nil && response.Type != "run_current" {
-		err = unexpectedEngineResponse("run_current", response.Type)
+	if err != nil {
+		return DurableRunCurrentRead{}, err
 	}
-	return response, err
+	if response.Type != DurableResponseRunCurrent {
+		return DurableRunCurrentRead{}, unexpectedEngineResponse(string(DurableResponseRunCurrent), string(response.Type))
+	}
+	return DurableRunCurrentRead{
+		ObservedRevision: response.ObservedRevision,
+		SourceRoot:       response.SourceRoot,
+		Current:          response.Current,
+	}, nil
 }
 
 // RunWaitPage reads one bounded revision-pinned page of wait summaries.
-func (engine DurableEngine) RunWaitPage(runID string, options DurablePageQueryOptions) (DurableQueryPage, error) {
+func (engine DurableEngine) RunWaitPage(runID string, options DurablePageQueryOptions) (DurableQueryPage[DurableWaitSummary], error) {
 	command, err := QueryDurableRunWaitPage(runID, options)
 	if err != nil {
-		return DurableQueryPage{}, validationFailure("invalid_engine_request", "durable wait-page query is invalid")
+		return DurableQueryPage[DurableWaitSummary]{}, validationFailure("invalid_engine_request", "durable wait-page query is invalid")
 	}
-	return engine.queryPage(command, "run_wait_page")
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableQueryPage[DurableWaitSummary]{}, err
+	}
+	if response.Type != DurableResponseRunWaitPage || response.RunWaitPage == nil {
+		return DurableQueryPage[DurableWaitSummary]{}, unexpectedEngineResponse(string(DurableResponseRunWaitPage), string(response.Type))
+	}
+	return *response.RunWaitPage, nil
 }
 
 // RunEffectPage reads one bounded revision-pinned page of Effect summaries.
-func (engine DurableEngine) RunEffectPage(runID string, options DurablePageQueryOptions) (DurableQueryPage, error) {
+func (engine DurableEngine) RunEffectPage(runID string, options DurablePageQueryOptions) (DurableQueryPage[DurableEffectSummary], error) {
 	command, err := QueryDurableRunEffectPage(runID, options)
 	if err != nil {
-		return DurableQueryPage{}, validationFailure("invalid_engine_request", "durable Effect-page query is invalid")
+		return DurableQueryPage[DurableEffectSummary]{}, validationFailure("invalid_engine_request", "durable Effect-page query is invalid")
 	}
-	return engine.queryPage(command, "run_effect_page")
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableQueryPage[DurableEffectSummary]{}, err
+	}
+	if response.Type != DurableResponseRunEffectPage || response.RunEffectPage == nil {
+		return DurableQueryPage[DurableEffectSummary]{}, unexpectedEngineResponse(string(DurableResponseRunEffectPage), string(response.Type))
+	}
+	return *response.RunEffectPage, nil
 }
 
 // RunOccurrencePage reads one bounded revision-pinned page of occurrence summaries.
-func (engine DurableEngine) RunOccurrencePage(runID string, options DurablePageQueryOptions) (DurableQueryPage, error) {
+func (engine DurableEngine) RunOccurrencePage(runID string, options DurablePageQueryOptions) (DurableQueryPage[DurableOccurrenceSummary], error) {
 	command, err := QueryDurableRunOccurrencePage(runID, options)
 	if err != nil {
-		return DurableQueryPage{}, validationFailure("invalid_engine_request", "durable occurrence-page query is invalid")
+		return DurableQueryPage[DurableOccurrenceSummary]{}, validationFailure("invalid_engine_request", "durable occurrence-page query is invalid")
 	}
-	return engine.queryPage(command, "run_occurrence_page")
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableQueryPage[DurableOccurrenceSummary]{}, err
+	}
+	if response.Type != DurableResponseRunOccurrencePage || response.RunOccurrencePage == nil {
+		return DurableQueryPage[DurableOccurrenceSummary]{}, unexpectedEngineResponse(string(DurableResponseRunOccurrencePage), string(response.Type))
+	}
+	return *response.RunOccurrencePage, nil
 }
 
 // RunAttemptPage reads one bounded revision-pinned page of Attempt summaries.
-func (engine DurableEngine) RunAttemptPage(runID string, options DurablePageQueryOptions) (DurableQueryPage, error) {
+func (engine DurableEngine) RunAttemptPage(runID string, options DurablePageQueryOptions) (DurableQueryPage[DurableAttemptSummary], error) {
 	command, err := QueryDurableRunAttemptPage(runID, options)
 	if err != nil {
-		return DurableQueryPage{}, validationFailure("invalid_engine_request", "durable Attempt-page query is invalid")
+		return DurableQueryPage[DurableAttemptSummary]{}, validationFailure("invalid_engine_request", "durable Attempt-page query is invalid")
 	}
-	return engine.queryPage(command, "run_attempt_page")
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableQueryPage[DurableAttemptSummary]{}, err
+	}
+	if response.Type != DurableResponseRunAttemptPage || response.RunAttemptPage == nil {
+		return DurableQueryPage[DurableAttemptSummary]{}, unexpectedEngineResponse(string(DurableResponseRunAttemptPage), string(response.Type))
+	}
+	return *response.RunAttemptPage, nil
 }
 
 // RunItem reads one complete Run-owned typed leaf by exact identity.
-func (engine DurableEngine) RunItem(query DurableRunItemQuery) (DurableResponse, error) {
+func (engine DurableEngine) RunItem(query DurableRunItemQuery) (DurableRunItemRead, error) {
 	command, err := QueryDurableRunItem(query)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "exact durable Run-item query is invalid")
+		return DurableRunItemRead{}, validationFailure("invalid_engine_request", "exact durable Run-item query is invalid")
 	}
-	response, err := engine.submit(command)
-	if err == nil && response.Type != "run_item" {
-		err = unexpectedEngineResponse("run_item", response.Type)
-	}
-	return response, err
-}
-
-func (engine DurableEngine) queryPage(command DurableCommand, expectedType string) (DurableQueryPage, error) {
 	response, err := engine.submit(command)
 	if err != nil {
-		return DurableQueryPage{}, err
+		return DurableRunItemRead{}, err
 	}
-	if response.Type != expectedType || response.Page == nil {
-		return DurableQueryPage{}, unexpectedEngineResponse(expectedType, response.Type)
+	if response.Type != DurableResponseRunItem {
+		return DurableRunItemRead{}, unexpectedEngineResponse(string(DurableResponseRunItem), string(response.Type))
 	}
-	return *response.Page, nil
+	return DurableRunItemRead{
+		RunID:            response.RunID,
+		ObservedRevision: response.ObservedRevision,
+		SourceRoot:       response.SourceRoot,
+		Item:             response.Item,
+	}, nil
+}
+
+func (engine DurableEngine) submitBoundary(command DurableCommand) (DurableBoundary, error) {
+	response, err := engine.submit(command)
+	if err != nil {
+		return DurableBoundary{}, err
+	}
+	if response.Type != DurableResponseRunBoundary || response.Boundary == nil {
+		return DurableBoundary{}, unexpectedEngineResponse(string(DurableResponseRunBoundary), string(response.Type))
+	}
+	return *response.Boundary, nil
 }
 
 // Resume advances one ready Run to its next boundary.
-func (engine DurableEngine) Resume(runID string, execution ExecutionClaimRequest) (DurableResponse, error) {
+func (engine DurableEngine) Resume(runID string, execution ExecutionClaimRequest) (DurableBoundary, error) {
 	if !validRunIdentity(runID) {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable resume Run identity is invalid")
+		return DurableBoundary{}, validationFailure("invalid_engine_request", "durable resume Run identity is invalid")
 	}
-	return engine.submit(ResumeDurableRun(runID, execution))
+	return engine.submitBoundary(ResumeDurableRun(runID, execution))
 }
 
 // Takeover explicitly replaces one expired persisted Running claim.
-func (engine DurableEngine) Takeover(runID string, expectedFence uint64, execution ExecutionClaimRequest) (DurableResponse, error) {
+func (engine DurableEngine) Takeover(runID string, expectedFence uint64, execution ExecutionClaimRequest) (DurableBoundary, error) {
 	command, err := TakeoverDurableRun(runID, expectedFence, execution)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable takeover command is invalid")
+		return DurableBoundary{}, validationFailure("invalid_engine_request", "durable takeover command is invalid")
 	}
-	return engine.submit(command)
+	return engine.submitBoundary(command)
 }
 
-// Signal admits one identified signal delivery.
+// Signal admits one identified signal delivery and returns its activation receipt.
 func (engine DurableEngine) Signal(
 	activationID, key string,
 	waitIDs []string,
-	value any,
-) (DurableResponse, error) {
+	value JSONValue,
+) (WaitActivationReceipt, error) {
 	command, err := ActivateDurableSignal(activationID, key, waitIDs, value)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable activation command is invalid")
+		return WaitActivationReceipt{}, validationFailure("invalid_engine_request", "durable activation command is invalid")
 	}
-	return engine.submit(command)
+	response, err := engine.submit(command)
+	if err != nil {
+		return WaitActivationReceipt{}, err
+	}
+	if response.Type != DurableResponseWaitActivated || response.WaitActivationReceipt == nil {
+		return WaitActivationReceipt{}, unexpectedEngineResponse(string(DurableResponseWaitActivated), string(response.Type))
+	}
+	return *response.WaitActivationReceipt, nil
 }
 
-// Release releases one explicit effect intent.
-func (engine DurableEngine) Release(intentID string, execution ExecutionClaimRequest) (DurableResponse, error) {
-	return engine.submit(ReleaseDurableEffect(intentID, execution))
+// Release releases one explicit effect intent and returns its durable boundary.
+func (engine DurableEngine) Release(intentID string, execution ExecutionClaimRequest) (DurableBoundary, error) {
+	return engine.submitBoundary(ReleaseDurableEffect(intentID, execution))
 }
 
 // ResolveEffect commits one exact claimed-effect reconciliation result.
@@ -7716,26 +7769,40 @@ func (engine DurableEngine) ResolveEffect(
 	executionBinding ArtifactRef,
 	occurrenceBinding, claimOwner string,
 	claimEpoch uint64,
-	resolution string,
-	value any,
-) (DurableResponse, error) {
+	resolution ReconciliationResolution,
+	value JSONValue,
+) (EffectResolutionReceipt, error) {
 	command, err := ResolveDurableEffect(
 		resolutionID, runID, intentID, executionBinding, occurrenceBinding,
 		claimOwner, claimEpoch, resolution, value,
 	)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable effect resolution command is invalid")
+		return EffectResolutionReceipt{}, validationFailure("invalid_engine_request", "durable effect resolution command is invalid")
 	}
-	return engine.submit(command)
+	response, err := engine.submit(command)
+	if err != nil {
+		return EffectResolutionReceipt{}, err
+	}
+	if response.Type != DurableResponseEffectResolved || response.EffectResolutionReceipt == nil {
+		return EffectResolutionReceipt{}, unexpectedEngineResponse(string(DurableResponseEffectResolved), string(response.Type))
+	}
+	return *response.EffectResolutionReceipt, nil
 }
 
 // Cancel commits one provider-independent semantic Run cancellation.
-func (engine DurableEngine) Cancel(cancellationID, runID string, reason any) (DurableResponse, error) {
+func (engine DurableEngine) Cancel(cancellationID, runID string, reason JSONValue) (RunCancellationReceipt, error) {
 	command, err := CancelDurableRun(cancellationID, runID, reason)
 	if err != nil {
-		return DurableResponse{}, validationFailure("invalid_engine_request", "durable cancellation command is invalid")
+		return RunCancellationReceipt{}, validationFailure("invalid_engine_request", "durable cancellation command is invalid")
 	}
-	return engine.submit(command)
+	response, err := engine.submit(command)
+	if err != nil {
+		return RunCancellationReceipt{}, err
+	}
+	if response.Type != DurableResponseRunCancelled || response.CancellationReceipt == nil {
+		return RunCancellationReceipt{}, unexpectedEngineResponse(string(DurableResponseRunCancelled), string(response.Type))
+	}
+	return *response.CancellationReceipt, nil
 }
 
 // Evolve applies one atomic command to the same durable domain.
@@ -7761,7 +7828,7 @@ func (engine DurableEngine) Evolve(command LiveEvolutionCommand) (EvolutionCommi
 			target.ShadowDriver = engine.ShadowDriver
 		}
 	}
-	return engine.Transport.ExecuteLiveEvolution(target, evolutionID, command)
+	return ExecuteLiveEvolutionWithTransport(engine.transport(), target, evolutionID, command)
 }
 
 func (engine DurableEngine) submit(command DurableCommand) (DurableResponse, error) {
@@ -7777,38 +7844,79 @@ func (engine DurableEngine) submit(command DurableCommand) (DurableResponse, err
 			target.Clock = engine.Clock
 		}
 	}
-	return engine.Transport.ExecuteDurable(target, command)
+	return ExecuteDurableWithTransport(engine.transport(), target, command)
 }
 
 // Run executes a sealed plan through one complete plugin realization.
-func (engine CliEngine) Run(plan SealedPlan, input any, plugin EnginePluginTarget, runID string) (ExecutionOutcome, error) {
-	if !validRunIdentity(runID) {
-		return ExecutionOutcome{}, validationFailure(
-			"invalid_engine_request", "execution request Run identity is invalid",
+func (engine CliEngine) Run(plan SealedPlan, input JSONValue, plugin EnginePluginTarget, runID string) (ExecutionOutcome, error) {
+	return RunPlan(engine, plan, input, plugin, runID)
+}
+
+// Exchange implements EngineTransport over the CLI Engine subprocess protocol.
+func (engine CliEngine) Exchange(request EngineRequestSnapshot) (EngineTransportSuccess, error) {
+	if len(bytes.TrimSpace(request.Request)) == 0 {
+		return EngineTransportSuccess{}, validationFailure("invalid_engine_request", "Engine request snapshot is empty")
+	}
+	envelopeBytes, err := json.Marshal(struct {
+		EngineProtocol string          `json:"engine_protocol"`
+		Request        json.RawMessage `json:"request"`
+	}{EngineProtocolVersion, request.Request})
+	if err != nil {
+		return EngineTransportSuccess{}, validationFailure("invalid_engine_request", "Engine request could not be encoded")
+	}
+	if len(envelopeBytes) > maxEngineRequestBytes {
+		return EngineTransportSuccess{}, validationFailure(
+			"engine_request_too_large",
+			fmt.Sprintf("complete Engine request exceeds %d UTF-8 bytes", maxEngineRequestBytes),
 		)
 	}
-	if err := validateEnginePluginTarget(plugin, false, ordinaryPluginMessageBytes); err != nil {
-		return ExecutionOutcome{}, validationFailure(
-			"invalid_engine_request", "execution plugin target is invalid",
-		)
+	envelopeValue, err := decodeUniqueJSON(envelopeBytes)
+	if err != nil {
+		return EngineTransportSuccess{}, validationFailure("invalid_engine_request", "Engine request is outside the strict JSON domain")
 	}
-	var response struct {
-		Type      string           `json:"type"`
-		Execution ExecutionOutcome `json:"execution"`
+	envelopeObject, ok := envelopeValue.(map[string]any)
+	if !ok {
+		return EngineTransportSuccess{}, validationFailure("invalid_engine_request", "Engine request envelope is not an object")
 	}
-	err := engine.request(map[string]any{
-		"type": "run", "plan": plan, "input": input, "plugin": plugin, "run_id": runID,
-	}, &response)
-	if err == nil && response.Type != "execution_boundary" {
-		err = unexpectedEngineResponse("execution_boundary", response.Type)
+	sentRequest, ok := envelopeObject["request"]
+	if !ok {
+		return EngineTransportSuccess{}, validationFailure("invalid_engine_request", "Engine request envelope omitted its request")
 	}
-	return response.Execution, err
+	stdoutBytes, call, err := engine.runProcessEnvelope(sentRequest, envelopeBytes)
+	if err != nil {
+		return EngineTransportSuccess{}, err
+	}
+	defer call.abandon()
+	success, err := decodeEngineTransportEnvelope(stdoutBytes, sentRequest)
+	if err != nil {
+		return EngineTransportSuccess{}, err
+	}
+	if settleErr := settleAcceptedEngineOutcome(sentRequest, call, nil); settleErr != nil {
+		return EngineTransportSuccess{}, settleErr
+	}
+	return success, nil
 }
 
 func (engine CliEngine) request(request any, response any) error {
+	return exchangeEngineRequest(engine, request, response)
+}
+
+func (engine CliEngine) requestPrepared(request any, input []byte, sentRequest any, response any) error {
+	stdoutBytes, call, err := engine.runProcessEnvelope(request, input)
+	if err != nil {
+		return err
+	}
+	defer call.abandon()
+	if err := decodeEngineResponseForRequest(stdoutBytes, response, sentRequest); err != nil {
+		return err
+	}
+	return settleAcceptedEngineOutcome(request, call, nil)
+}
+
+func (engine CliEngine) runProcessEnvelope(request any, input []byte) ([]byte, *engineCall, error) {
 	timeout := engine.Timeout
 	if timeout < 0 {
-		return validationFailure("invalid_engine_timeout", "Engine timeout must be a positive duration")
+		return nil, nil, validationFailure("invalid_engine_timeout", "Engine timeout must be a positive duration")
 	}
 	if timeout == 0 {
 		timeout = defaultEngineTimeout
@@ -7819,47 +7927,20 @@ func (engine CliEngine) request(request any, response any) error {
 	}
 	call, admitted := cancellation.begin()
 	if !admitted {
-		return interruptedFailure(request, context.Canceled, false)
+		return nil, nil, interruptedFailure(request, context.Canceled, false)
 	}
-	defer call.abandon()
-	if err := validateGoJSONStrings(reflect.ValueOf(request)); err != nil {
-		return validationFailure("invalid_engine_request", "Engine request contains invalid JSON text")
-	}
-	sentRequestBytes, err := json.Marshal(request)
-	if err != nil {
-		return validationFailure("invalid_engine_request", "Engine request could not be encoded")
-	}
-	input, err := json.Marshal(struct {
-		EngineProtocol string          `json:"engine_protocol"`
-		Request        json.RawMessage `json:"request"`
-	}{EngineProtocolVersion, sentRequestBytes})
-	if err != nil {
-		return validationFailure("invalid_engine_request", "Engine request could not be encoded")
-	}
-	if len(input) > maxEngineRequestBytes {
-		return validationFailure(
-			"engine_request_too_large",
-			fmt.Sprintf("complete Engine request exceeds %d UTF-8 bytes", maxEngineRequestBytes),
-		)
-	}
-	inputValue, err := decodeUniqueJSON(input)
-	if err != nil {
-		return validationFailure("invalid_engine_request", "Engine request is outside the strict JSON domain")
-	}
-	inputObject, ok := inputValue.(map[string]any)
-	if !ok {
-		return validationFailure("invalid_engine_request", "Engine request envelope is not an object")
-	}
-	sentRequest, ok := inputObject["request"]
-	if !ok {
-		return validationFailure("invalid_engine_request", "Engine request envelope omitted its request")
-	}
+	releaseCall := true
+	defer func() {
+		if releaseCall {
+			call.abandon()
+		}
+	}()
 	executable := engine.Executable
 	if executable == "" {
 		executable = "telic"
 	}
 	if !engineWaitAuthorityAvailable() {
-		return validationFailure(
+		return nil, nil, validationFailure(
 			"engine_rpc_platform_unsupported",
 			"CLI Engine direct-child wait authority is unsupported on this platform",
 		)
@@ -7867,7 +7948,7 @@ func (engine CliEngine) request(request any, response any) error {
 	command := exec.Command(executable, "rpc")
 	stdin, err := command.StdinPipe()
 	if err != nil {
-		return transportFailure("engine_stdin_unavailable", "the Engine stdin pipe is unavailable")
+		return nil, nil, transportFailure("engine_stdin_unavailable", "the Engine stdin pipe is unavailable")
 	}
 	overflow := newEngineOutputOverflow()
 	stdout := newBoundedOutput(maxEngineResponseBytes, overflow, "engine_output_limit_exceeded")
@@ -7875,22 +7956,22 @@ func (engine CliEngine) request(request any, response any) error {
 	stdoutPipe, err := command.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return transportFailure("engine_stdout_unavailable", "the Engine stdout pipe is unavailable")
+		return nil, nil, transportFailure("engine_stdout_unavailable", "the Engine stdout pipe is unavailable")
 	}
 	stderrPipe, err := command.StderrPipe()
 	if err != nil {
 		_ = stdin.Close()
 		_ = stdoutPipe.Close()
-		return transportFailure("engine_stderr_unavailable", "the Engine stderr pipe is unavailable")
+		return nil, nil, transportFailure("engine_stderr_unavailable", "the Engine stderr pipe is unavailable")
 	}
 	if startErr := call.start(command); startErr != nil {
 		_ = stdin.Close()
 		_ = stdoutPipe.Close()
 		_ = stderrPipe.Close()
 		if errors.Is(startErr, context.Canceled) {
-			return interruptedFailure(request, context.Canceled, false)
+			return nil, nil, interruptedFailure(request, context.Canceled, false)
 		}
-		return transportFailure("engine_start_failed", "the Engine process could not be started")
+		return nil, nil, transportFailure("engine_start_failed", "the Engine process could not be started")
 	}
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
@@ -7929,31 +8010,101 @@ func (engine CliEngine) request(request any, response any) error {
 		terminateEngineProcess,
 	)
 	if processErr := classifyEngineProcessResult(request, processResult); processErr != nil {
-		return processErr
+		return nil, nil, processErr
 	}
 	if stdout.overflowed() || stderr.overflowed() {
 		if stdout.overflowed() {
-			return responseLossFailure(request, "engine_output_limit_exceeded")
+			return nil, nil, responseLossFailure(request, "engine_output_limit_exceeded")
 		}
-		return responseLossFailure(request, "engine_diagnostic_limit_exceeded")
+		return nil, nil, responseLossFailure(request, "engine_diagnostic_limit_exceeded")
 	}
 	if failure, valid := decodeValidEngineFailure(stdout.bytes()); valid {
-		return settleAcceptedEngineOutcome(request, call, failure)
+		return nil, nil, settleAcceptedEngineOutcome(request, call, failure)
 	}
 	if processResult.waitErr != nil {
-		return responseLossFailure(request, "engine_process_failed")
+		return nil, nil, responseLossFailure(request, "engine_process_failed")
 	}
 	if processResult.inputErr != nil {
 		value, decodeErr := decodeUniqueJSON(stdout.bytes())
 		object, objectOK := value.(map[string]any)
 		if decodeErr != nil || !objectOK || object["outcome"] != "failure" {
-			return responseLossFailure(request, "engine_request_incomplete")
+			return nil, nil, responseLossFailure(request, "engine_request_incomplete")
 		}
 	}
-	if err := decodeEngineResponseForRequest(stdout.bytes(), response, sentRequest); err != nil {
-		return err
+	releaseCall = false
+	return stdout.bytes(), call, nil
+}
+
+func decodeEngineTransportEnvelope(input []byte, request any) (EngineTransportSuccess, error) {
+	value, err := decodeUniqueJSON(input)
+	if err != nil {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, err.Error())
 	}
-	return settleAcceptedEngineOutcome(request, call, nil)
+	object, ok := value.(map[string]any)
+	if !ok {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "response envelope is not an object")
+	}
+	protocol, ok := object["engine_protocol"].(string)
+	if !ok {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "Engine protocol is not a string")
+	}
+	if protocol != EngineProtocolVersion {
+		if request != nil && requestIsMutating(request) {
+			return EngineTransportSuccess{}, responseLossFailure(request, "unsupported_engine_protocol")
+		}
+		return EngineTransportSuccess{}, EngineFailure{
+			Category: FailureCategoryContractViolation, Phase: EnginePhaseTransport,
+			Code:     "unsupported_engine_protocol",
+			Message:  fmt.Sprintf("expected %s, received %q", EngineProtocolVersion, protocol),
+			Contract: EngineProtocolVersion, ContractSide: ContractSideSchema, RetryDisposition: RetryDispositionNever,
+		}
+	}
+	outcome, ok := object["outcome"].(string)
+	if !ok || !slices.Contains([]string{"success", "failure"}, outcome) {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "response outcome is not closed")
+	}
+	expectedFields := []string{"outcome", "engine_protocol", "request", "response"}
+	if outcome == "failure" {
+		expectedFields = []string{"outcome", "engine_protocol", "error"}
+	}
+	if err := requireExactJSONFields(object, expectedFields); err != nil {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, err.Error())
+	}
+	if outcome == "failure" {
+		if err := validateEngineFailureWire(object["error"]); err != nil {
+			return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, err.Error())
+		}
+	}
+	var envelope struct {
+		Outcome        string           `json:"outcome"`
+		EngineProtocol string           `json:"engine_protocol"`
+		Request        *json.RawMessage `json:"request"`
+		Response       *json.RawMessage `json:"response"`
+		Error          *EngineFailure   `json:"error"`
+	}
+	if err := decodeClosedValue(value, &envelope); err != nil {
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, err.Error())
+	}
+	switch envelope.Outcome {
+	case "failure":
+		if envelope.Error == nil || envelope.Request != nil || envelope.Response != nil {
+			return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "failure response must contain only error")
+		}
+		if err := envelope.Error.validate(); err != nil {
+			return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, err.Error())
+		}
+		return EngineTransportSuccess{}, *envelope.Error
+	case "success":
+		if envelope.Request == nil || envelope.Response == nil || envelope.Error != nil {
+			return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "success response must contain request and response")
+		}
+		return EngineTransportSuccess{
+			Request:  bytes.Clone(*envelope.Request),
+			Response: bytes.Clone(*envelope.Response),
+		}, nil
+	default:
+		return EngineTransportSuccess{}, invalidEngineResponseForRequest(request, "response outcome is not closed")
+	}
 }
 
 type engineProcessResult struct {
@@ -8215,10 +8366,10 @@ func decodeEngineResponseForRequest(input []byte, response any, request any) err
 			return responseLossFailure(request, "unsupported_engine_protocol")
 		}
 		return EngineFailure{
-			Category: "contract_violation", Phase: "transport",
+			Category: FailureCategoryContractViolation, Phase: EnginePhaseTransport,
 			Code:     "unsupported_engine_protocol",
 			Message:  fmt.Sprintf("expected %s, received %q", EngineProtocolVersion, protocol),
-			Contract: EngineProtocolVersion, ContractSide: "schema", RetryDisposition: "never",
+			Contract: EngineProtocolVersion, ContractSide: ContractSideSchema, RetryDisposition: RetryDispositionNever,
 		}
 	}
 	outcome, ok := object["outcome"].(string)
@@ -8587,11 +8738,11 @@ func validateExecutionSuccessForRequest(request map[string]any, input json.RawMe
 		return err
 	}
 	switch success.Execution.Status {
-	case "completed":
+	case ExecutionStatusCompleted:
 		if success.Execution.Result.RunID != runID || success.Execution.Result.PlanID != plan.PlanID {
 			return fmt.Errorf("completed execution does not match its requested Run and Plan")
 		}
-	case "suspended":
+	case ExecutionStatusSuspended:
 		boundary := success.Execution.Suspension
 		if boundary.RunID != runID || boundary.PlanID != plan.PlanID {
 			return fmt.Errorf("suspended execution does not match its requested Run and Plan")
@@ -8603,18 +8754,17 @@ func validateExecutionSuccessForRequest(request map[string]any, input json.RawMe
 			return fmt.Errorf("suspended execution definition is absent from its Plan")
 		}
 		step := findPlanStep(plan.Candidate.Definitions[definition].Body, boundary.SiteID)
-		if step == nil || step["op"] != "wait" || !wireValuesEqual(step["wait"], boundary.Wait) {
+		if step == nil || step.Op != OperationKindWait || step.Wait == nil || !wireValuesEqual(*step.Wait, boundary.Wait) {
 			return fmt.Errorf("suspended execution does not match its Plan wait site")
 		}
-		bind, hasBind := step["bind"]
-		if (!hasBind && boundary.ResultBind != nil) || (hasBind && (boundary.ResultBind == nil || bind != *boundary.ResultBind)) {
+		if (step.Bind == nil && boundary.ResultBind != nil) || (step.Bind != nil && (boundary.ResultBind == nil || *step.Bind != *boundary.ResultBind)) {
 			return fmt.Errorf("suspended execution result binding does not match its Plan")
 		}
-	case "release_required":
+	case ExecutionStatusReleaseRequired:
 		if success.Execution.Release.RunID != runID || success.Execution.Release.PlanID != plan.PlanID {
 			return fmt.Errorf("effect release does not match its requested Run and Plan")
 		}
-	case "reconciliation_required":
+	case ExecutionStatusReconciliationRequired:
 		if success.Execution.Reconciliation.RunID != runID || success.Execution.Reconciliation.PlanID != plan.PlanID {
 			return fmt.Errorf("effect reconciliation does not match its requested Run and Plan")
 		}
@@ -8622,21 +8772,15 @@ func validateExecutionSuccessForRequest(request map[string]any, input json.RawMe
 	return nil
 }
 
-func findPlanStep(region Region, siteID string) Step {
-	for _, step := range region.Steps {
-		if step["id"] == siteID {
+func findPlanStep(region Region, siteID string) *Step {
+	for index := range region.Steps {
+		step := &region.Steps[index]
+		if step.ID == siteID {
 			return step
 		}
-		if step["op"] == "scope" {
-			body, ok := step["body"].(map[string]any)
-			if !ok {
-				continue
-			}
-			var nested Region
-			if err := decodeClosedValue(body, &nested); err == nil {
-				if found := findPlanStep(nested, siteID); found != nil {
-					return found
-				}
+		if step.Op == OperationKindScope && step.Body != nil {
+			if found := findPlanStep(*step.Body, siteID); found != nil {
+				return found
 			}
 		}
 	}
@@ -8659,25 +8803,21 @@ func validateDurableSuccessForRequest(request map[string]any, input json.RawMess
 	if err := decodeClosedJSON(input, &success); err != nil {
 		return err
 	}
-	expected := map[string]string{
-		"start_run": "run_boundary", "resume_run": "run_boundary", "takeover_run": "run_boundary",
-		"release_effect": "run_boundary", "resolve_effect": "effect_resolved", "cancel_run": "run_cancelled",
-		"activate_wait": "wait_activated", "run_index_page": "run_index_page", "run_current": "run_current",
-		"run_wait_page": "run_wait_page", "run_effect_page": "run_effect_page",
-		"run_occurrence_page": "run_occurrence_page", "run_attempt_page": "run_attempt_page", "run_item": "run_item",
+	expected := map[string]DurableResponseType{
+		"start_run": DurableResponseRunBoundary, "resume_run": DurableResponseRunBoundary, "takeover_run": DurableResponseRunBoundary,
+		"release_effect": DurableResponseRunBoundary, "resolve_effect": DurableResponseEffectResolved, "cancel_run": DurableResponseRunCancelled,
+		"activate_wait": DurableResponseWaitActivated, "run_index_page": DurableResponseRunIndexPage, "run_current": DurableResponseRunCurrent,
+		"run_wait_page": DurableResponseRunWaitPage, "run_effect_page": DurableResponseRunEffectPage,
+		"run_occurrence_page": DurableResponseRunOccurrencePage, "run_attempt_page": DurableResponseRunAttemptPage, "run_item": DurableResponseRunItem,
 	}[commandType]
 	if expected == "" || success.Response.Type != expected {
 		return fmt.Errorf("durable response variant does not match its command")
 	}
 	if commandType == "activate_wait" {
-		receipt, err := rawJSONObject(success.Response.Receipt)
-		if err != nil {
-			return err
-		}
-		activation, ok := receipt["activation"].(map[string]any)
-		if !ok || activation["activation_id"] != command["activation_id"] ||
-			!wireValuesEqual(activation["source"], command["source"]) ||
-			!wireValuesEqual(activation["wait_ids"], command["wait_ids"]) {
+		receipt := success.Response.WaitActivationReceipt
+		if receipt == nil || receipt.Activation.ActivationID != command["activation_id"] ||
+			!wireValuesEqual(receipt.Activation.Source, command["source"]) ||
+			!wireValuesEqual(receipt.Activation.WaitIDs, command["wait_ids"]) {
 			return fmt.Errorf("wait activation receipt does not match its command")
 		}
 		return nil
@@ -8686,16 +8826,11 @@ func validateDurableSuccessForRequest(request map[string]any, input json.RawMess
 		return validateDurableReceiptForRawCommand(command, success.Response)
 	}
 	if slices.Contains([]string{"start_run", "resume_run", "takeover_run"}, commandType) {
-		var boundary struct {
-			Status string `json:"status"`
-			Result struct {
-				RunID string `json:"run_id"`
-			} `json:"result"`
+		boundary := success.Response.Boundary
+		if boundary == nil {
+			return fmt.Errorf("durable boundary is missing")
 		}
-		if err := json.Unmarshal(success.Response.Boundary, &boundary); err != nil {
-			return err
-		}
-		if boundary.Status == "completed" && boundary.Result.RunID != command["run_id"] {
+		if boundary.Status == DurableBoundaryCompleted && (boundary.Result == nil || boundary.Result.RunID != command["run_id"]) {
 			return fmt.Errorf("durable completion returned a different Run")
 		}
 	}
@@ -8713,56 +8848,51 @@ func validateDurableSuccessForRequest(request map[string]any, input json.RawMess
 }
 
 func validateDurableResponseForCommand(command DurableCommand, response DurableResponse, expectedStartPlanID string) error {
-	expected := map[string]string{
-		"start_run": "run_boundary", "resume_run": "run_boundary", "takeover_run": "run_boundary",
-		"release_effect": "run_boundary", "resolve_effect": "effect_resolved", "cancel_run": "run_cancelled",
-		"activate_wait": "wait_activated", "run_index_page": "run_index_page", "run_current": "run_current",
-		"run_wait_page": "run_wait_page", "run_effect_page": "run_effect_page",
-		"run_occurrence_page": "run_occurrence_page", "run_attempt_page": "run_attempt_page", "run_item": "run_item",
+	expected := map[string]DurableResponseType{
+		"start_run": DurableResponseRunBoundary, "resume_run": DurableResponseRunBoundary, "takeover_run": DurableResponseRunBoundary,
+		"release_effect": DurableResponseRunBoundary, "resolve_effect": DurableResponseEffectResolved, "cancel_run": DurableResponseRunCancelled,
+		"activate_wait": DurableResponseWaitActivated, "run_index_page": DurableResponseRunIndexPage, "run_current": DurableResponseRunCurrent,
+		"run_wait_page": DurableResponseRunWaitPage, "run_effect_page": DurableResponseRunEffectPage,
+		"run_occurrence_page": DurableResponseRunOccurrencePage, "run_attempt_page": DurableResponseRunAttemptPage, "run_item": DurableResponseRunItem,
 	}[command.Type]
 	if expected == "" || response.Type != expected {
 		return fmt.Errorf("durable response variant does not match its command")
 	}
 	switch command.Type {
 	case "start_run", "resume_run", "takeover_run":
-		boundary, err := rawJSONObject(response.Boundary)
-		if err != nil {
-			return err
+		boundary := response.Boundary
+		if boundary == nil {
+			return fmt.Errorf("durable boundary is missing")
 		}
-		if boundary["status"] != "completed" {
+		if boundary.Status != DurableBoundaryCompleted {
 			return nil
 		}
-		result, ok := boundary["result"].(map[string]any)
-		if !ok || result["run_id"] != command.RunID {
+		if boundary.Result == nil || boundary.Result.RunID != command.RunID {
 			return fmt.Errorf("durable completion returned a different Run")
 		}
-		if command.Type == "start_run" && (expectedStartPlanID == "" || result["plan_id"] != expectedStartPlanID) {
+		if command.Type == "start_run" && (expectedStartPlanID == "" || boundary.Result.PlanID != expectedStartPlanID) {
 			return fmt.Errorf("durable start returned a different Plan")
 		}
 	case "release_effect":
-		boundary, err := rawJSONObject(response.Boundary)
-		if err != nil {
-			return err
+		boundary := response.Boundary
+		if boundary == nil {
+			return fmt.Errorf("durable boundary is missing")
 		}
-		switch boundary["status"] {
-		case "reconciliation_required", "effect_unavailable", "effect_not_applied":
-			if boundary["intent_id"] != command.IntentID {
+		switch boundary.Status {
+		case DurableBoundaryReconciliationRequired, DurableBoundaryEffectUnavailable, DurableBoundaryEffectNotApplied:
+			if boundary.IntentID != command.IntentID {
 				return fmt.Errorf("effect release returned a different intent")
 			}
-		case "release_required":
-			intents, ok := boundary["intent_ids"].([]any)
-			if !ok || !slices.Contains(intents, any(command.IntentID)) {
+		case DurableBoundaryReleaseRequired:
+			if !slices.Contains(boundary.IntentIDs, command.IntentID) {
 				return fmt.Errorf("effect release returned a different intent")
 			}
 		}
 	case "cancel_run", "resolve_effect":
 		return validateDurableReceiptForTypedCommand(command, response)
 	case "activate_wait":
-		var receipt WaitActivationReceipt
-		if err := decodeClosedJSON(response.Receipt, &receipt); err != nil {
-			return err
-		}
-		if receipt.Activation.ActivationID != command.ActivationID || command.Source == nil ||
+		receipt := response.WaitActivationReceipt
+		if receipt == nil || receipt.Activation.ActivationID != command.ActivationID || command.Source == nil ||
 			receipt.Activation.Source != *command.Source ||
 			!slices.Equal(receipt.Activation.WaitIDs, command.WaitIDs) {
 			return fmt.Errorf("wait activation receipt does not match its command")
@@ -8778,13 +8908,8 @@ func validateDurableQueryResponseForCommand(command DurableCommand, response Dur
 		if command.ExpectedRevision != nil && *command.ExpectedRevision != response.ObservedRevision {
 			return fmt.Errorf("Run-current response observed another revision")
 		}
-		if !rawMessageIsNull(response.Current) {
-			var current struct {
-				RunID string `json:"run_id"`
-			}
-			if err := json.Unmarshal(response.Current, &current); err != nil || current.RunID != command.RunID {
-				return fmt.Errorf("Run-current response belongs to a different Run")
-			}
+		if response.Current != nil && response.Current.RunID != command.RunID {
+			return fmt.Errorf("Run-current response belongs to a different Run")
 		}
 		return nil
 	}
@@ -8793,39 +8918,76 @@ func validateDurableQueryResponseForCommand(command DurableCommand, response Dur
 			command.ExpectedRevision != nil && *command.ExpectedRevision != response.ObservedRevision {
 			return fmt.Errorf("exact Run-item response belongs to another owner or revision")
 		}
-		if !rawMessageIsNull(response.Item) && (command.Selector == nil ||
-			!durableRunItemMatchesSelector(response.Item, *command.Selector)) {
+		if response.Item != nil && (command.Selector == nil ||
+			!durableRunItemMatchesSelector(*response.Item, *command.Selector)) {
 			return fmt.Errorf("exact Run-item response does not match its selector")
 		}
 		return validateDurableQueryResponseSize(response, command.MaxCanonicalBytes)
 	}
-	if response.Page == nil {
-		return fmt.Errorf("durable page response omitted its page")
+	var (
+		observedRevision string
+		sourceRoot       string
+		itemCount        int
+		firstKey         string
+	)
+	switch command.Type {
+	case "run_index_page":
+		if response.RunIndexPage == nil {
+			return fmt.Errorf("durable page response omitted its page")
+		}
+		observedRevision, sourceRoot, itemCount = response.RunIndexPage.ObservedRevision, response.RunIndexPage.SourceRoot, len(response.RunIndexPage.Items)
+		if itemCount > 0 {
+			firstKey = response.RunIndexPage.Items[0].RunID
+		}
+	case "run_wait_page":
+		if response.RunWaitPage == nil {
+			return fmt.Errorf("durable page response omitted its page")
+		}
+		observedRevision, sourceRoot, itemCount = response.RunWaitPage.ObservedRevision, response.RunWaitPage.SourceRoot, len(response.RunWaitPage.Items)
+		if itemCount > 0 {
+			firstKey = response.RunWaitPage.Items[0].WaitID
+		}
+	case "run_effect_page":
+		if response.RunEffectPage == nil {
+			return fmt.Errorf("durable page response omitted its page")
+		}
+		observedRevision, sourceRoot, itemCount = response.RunEffectPage.ObservedRevision, response.RunEffectPage.SourceRoot, len(response.RunEffectPage.Items)
+		if itemCount > 0 {
+			firstKey = response.RunEffectPage.Items[0].IntentID
+		}
+	case "run_occurrence_page":
+		if response.RunOccurrencePage == nil {
+			return fmt.Errorf("durable page response omitted its page")
+		}
+		observedRevision, sourceRoot, itemCount = response.RunOccurrencePage.ObservedRevision, response.RunOccurrencePage.SourceRoot, len(response.RunOccurrencePage.Items)
+		if itemCount > 0 {
+			firstKey = response.RunOccurrencePage.Items[0].OccurrenceID
+		}
+	case "run_attempt_page":
+		if response.RunAttemptPage == nil {
+			return fmt.Errorf("durable page response omitted its page")
+		}
+		observedRevision, sourceRoot, itemCount = response.RunAttemptPage.ObservedRevision, response.RunAttemptPage.SourceRoot, len(response.RunAttemptPage.Items)
+		if itemCount > 0 {
+			firstKey = response.RunAttemptPage.Items[0].AttemptID
+		}
+	default:
+		return fmt.Errorf("durable page response variant is unknown")
 	}
 	if command.Type != "run_index_page" && response.RunID != command.RunID {
 		return fmt.Errorf("durable page response belongs to a different Run")
 	}
-	page := response.Page
-	if command.ExpectedRevision != nil && *command.ExpectedRevision != page.ObservedRevision {
+	if command.ExpectedRevision != nil && *command.ExpectedRevision != observedRevision {
 		return fmt.Errorf("durable page response observed another revision")
 	}
-	if command.Cursor != nil && (command.Cursor.SourceRevision != page.ObservedRevision ||
-		command.Cursor.SourceRoot != page.SourceRoot) {
+	if command.Cursor != nil && (command.Cursor.SourceRevision != observedRevision ||
+		command.Cursor.SourceRoot != sourceRoot) {
 		return fmt.Errorf("durable page response changed its pinned source")
 	}
-	if uint32(len(page.Items)) > command.Limit {
+	if uint32(itemCount) > command.Limit {
 		return fmt.Errorf("durable page response exceeds its requested item limit")
 	}
-	if command.Cursor != nil && len(page.Items) != 0 {
-		queryKind := map[string]DurablePageQueryKind{
-			"run_index_page": DurableRunIndexQuery, "run_wait_page": DurableRunWaitsQuery,
-			"run_effect_page": DurableRunEffectsQuery, "run_occurrence_page": DurableRunOccurrencesQuery,
-			"run_attempt_page": DurableRunAttemptsQuery,
-		}[command.Type]
-		firstKey, err := durableSummaryKey(page.Items[0], queryKind)
-		if err != nil {
-			return err
-		}
+	if command.Cursor != nil && itemCount != 0 {
 		first := DurablePagePosition{CanonicalKey: firstKey, KeyHash: durablePageKeyHash(firstKey)}
 		cursor := command.Cursor.Position
 		if first.KeyHash < cursor.KeyHash || first.KeyHash == cursor.KeyHash && first.CanonicalKey <= cursor.CanonicalKey {
@@ -8847,48 +9009,42 @@ func validateDurableQueryResponseSize(response DurableResponse, maximum uint64) 
 	return nil
 }
 
-func durableRunItemMatchesSelector(raw json.RawMessage, selector DurableRunItemSelector) bool {
-	var tag struct {
-		Kind string `json:"kind"`
-	}
-	if json.Unmarshal(raw, &tag) != nil || tag.Kind != selector.Kind {
+func durableRunItemMatchesSelector(item DurableRunItem, selector DurableRunItemSelector) bool {
+	if string(item.Kind) != selector.Kind {
 		return false
 	}
-	field := map[string]string{"wait": "wait", "effect": "effect", "occurrence": "occurrence", "attempt": "attempt"}[tag.Kind]
-	identityField := map[string]string{"wait": "wait_id", "effect": "intent_id", "occurrence": "occurrence_id", "attempt": "attempt_id"}[tag.Kind]
-	expected := map[string]string{"wait": selector.WaitID, "effect": selector.IntentID, "occurrence": selector.OccurrenceID, "attempt": selector.AttemptID}[tag.Kind]
-	var object map[string]json.RawMessage
-	if json.Unmarshal(raw, &object) != nil {
+	switch item.Kind {
+	case DurableRunItemWait:
+		return item.Wait != nil && item.Wait.WaitID == selector.WaitID
+	case DurableRunItemEffect:
+		return item.Effect != nil && item.Effect.IntentID == selector.IntentID
+	case DurableRunItemOccurrence:
+		return item.Occurrence != nil && item.Occurrence.OccurrenceID == selector.OccurrenceID
+	case DurableRunItemAttempt:
+		return item.Attempt != nil && item.Attempt.AttemptID == selector.AttemptID
+	default:
 		return false
 	}
-	var item map[string]json.RawMessage
-	if json.Unmarshal(object[field], &item) != nil {
-		return false
-	}
-	var identity string
-	return json.Unmarshal(item[identityField], &identity) == nil && identity == expected
 }
 
 func validateDurableReceiptForRawCommand(command map[string]any, response DurableResponse) error {
-	receipt, err := rawJSONObject(response.Receipt)
-	if err != nil {
-		return err
-	}
-	receiptCommand, ok := receipt["command"].(map[string]any)
-	if !ok {
-		return fmt.Errorf("durable terminal receipt command is invalid")
-	}
 	commandType, _ := command["type"].(string)
 	if commandType == "cancel_run" {
+		if response.CancellationReceipt == nil {
+			return fmt.Errorf("Run cancellation receipt is missing")
+		}
 		expected := map[string]any{
 			"cancellation_id": command["cancellation_id"],
 			"run_id":          command["run_id"],
 			"reason":          command["reason"],
 		}
-		if !wireValuesEqual(receiptCommand, expected) {
+		if !wireValuesEqual(response.CancellationReceipt.Command, expected) {
 			return fmt.Errorf("Run cancellation receipt does not match its command")
 		}
 		return nil
+	}
+	if response.EffectResolutionReceipt == nil {
+		return fmt.Errorf("effect resolution receipt is missing")
 	}
 	expected := make(map[string]any, 9)
 	for _, field := range []string{
@@ -8897,7 +9053,7 @@ func validateDurableReceiptForRawCommand(command map[string]any, response Durabl
 	} {
 		expected[field] = command[field]
 	}
-	if !wireValuesEqual(receiptCommand, expected) {
+	if !wireValuesEqual(response.EffectResolutionReceipt.Command, expected) {
 		return fmt.Errorf("effect resolution receipt does not match its command")
 	}
 	return nil
@@ -8905,23 +9061,18 @@ func validateDurableReceiptForRawCommand(command map[string]any, response Durabl
 
 func validateDurableReceiptForTypedCommand(command DurableCommand, response DurableResponse) error {
 	if command.Type == "cancel_run" {
-		var receipt RunCancellationReceipt
-		if err := decodeClosedJSON(response.Receipt, &receipt); err != nil {
-			return err
+		if response.CancellationReceipt == nil {
+			return fmt.Errorf("Run cancellation receipt is missing")
 		}
 		expected := RunCancellationCommand{
 			CancellationID: command.CancellationID, RunID: command.RunID, Reason: command.Reason,
 		}
-		if !wireValuesEqual(receipt.Command, expected) {
+		if !wireValuesEqual(response.CancellationReceipt.Command, expected) {
 			return fmt.Errorf("Run cancellation receipt does not match its command")
 		}
 		return nil
 	}
-	var receipt EffectResolutionReceipt
-	if err := decodeClosedJSON(response.Receipt, &receipt); err != nil {
-		return err
-	}
-	if command.ExecutionBinding == nil {
+	if response.EffectResolutionReceipt == nil || command.ExecutionBinding == nil {
 		return fmt.Errorf("effect resolution receipt does not match its command")
 	}
 	expected := EffectResolutionReceiptCommand{
@@ -8930,7 +9081,7 @@ func validateDurableReceiptForTypedCommand(command DurableCommand, response Dura
 		ClaimOwner: command.ClaimOwner, ClaimEpoch: command.ClaimEpoch,
 		Resolution: command.Resolution, Value: command.Value,
 	}
-	if !wireValuesEqual(receipt.Command, expected) {
+	if !wireValuesEqual(response.EffectResolutionReceipt.Command, expected) {
 		return fmt.Errorf("effect resolution receipt does not match its command")
 	}
 	return nil
@@ -8939,27 +9090,21 @@ func validateDurableReceiptForTypedCommand(command DurableCommand, response Dura
 func validateLiveEvolutionOutcomeForCommand(command LiveEvolutionCommand, outcome LiveEvolutionOutcome) error {
 	switch command.Operation {
 	case "publish_definition":
-		if outcome.Result != "definition_published" || command.Definition == nil {
+		if outcome.Result != LiveEvolutionDefinitionPublished || outcome.Revision == nil || command.Definition == nil {
 			return fmt.Errorf("definition publication outcome does not match its command")
 		}
-		revision, err := rawJSONObject(outcome.Revision)
-		if err != nil || revision["logical_ref"] != command.LogicalRef ||
-			!wireValuesEqual(revision["definition"], *command.Definition) ||
+		if outcome.Revision.LogicalRef != command.LogicalRef ||
+			!wireValuesEqual(outcome.Revision.Definition, *command.Definition) ||
 			command.References == nil ||
-			!wireValuesEqual(revision["references"], *command.References) {
+			!wireValuesEqual(outcome.Revision.References, *command.References) {
 			return fmt.Errorf("definition publication outcome does not match its command")
 		}
 		return nil
 	case "register_template":
-		if outcome.Result != "template_registered" || command.Template == nil {
+		if outcome.Result != LiveEvolutionTemplateRegistered || outcome.Linked == nil || command.Template == nil {
 			return fmt.Errorf("template registration outcome does not match its command")
 		}
-		linked, err := rawJSONObject(outcome.Linked)
-		if err != nil {
-			return err
-		}
-		resolved, ok := linked["resolved_revisions"].(map[string]any)
-		if !ok || linked["template_id"] != command.Template.TemplateID {
+		if outcome.Linked.TemplateID != command.Template.TemplateID {
 			return fmt.Errorf("template registration outcome does not match its command")
 		}
 		expected := make([]string, 0, len(command.Template.References))
@@ -8967,8 +9112,8 @@ func validateLiveEvolutionOutcomeForCommand(command LiveEvolutionCommand, outcom
 			expected = append(expected, reference.LogicalRef)
 		}
 		sort.Strings(expected)
-		actual := make([]string, 0, len(resolved))
-		for logicalRef := range resolved {
+		actual := make([]string, 0, len(outcome.Linked.ResolvedRevisions))
+		for logicalRef := range outcome.Linked.ResolvedRevisions {
 			actual = append(actual, logicalRef)
 		}
 		sort.Strings(actual)
@@ -8977,17 +9122,13 @@ func validateLiveEvolutionOutcomeForCommand(command LiveEvolutionCommand, outcom
 		}
 		return nil
 	case "publish_and_relink":
-		if outcome.Result != "publication_applied" || command.Publication == nil {
+		if outcome.Result != LiveEvolutionPublicationApplied || outcome.PublicationReceipt == nil || command.Publication == nil {
 			return fmt.Errorf("publication outcome does not match its command")
 		}
-		receipt, err := rawJSONObject(outcome.Receipt)
-		if err != nil {
-			return err
-		}
-		revision, ok := receipt["revision"].(map[string]any)
-		if !ok || revision["logical_ref"] != command.Publication.LogicalRef ||
-			!wireValuesEqual(revision["definition"], command.Publication.Definition) ||
-			!wireValuesEqual(revision["references"], command.Publication.References) {
+		revision := outcome.PublicationReceipt.Revision
+		if revision.LogicalRef != command.Publication.LogicalRef ||
+			!wireValuesEqual(revision.Definition, command.Publication.Definition) ||
+			!wireValuesEqual(revision.References, command.Publication.References) {
 			return fmt.Errorf("publication outcome does not match its command")
 		}
 		return nil
@@ -9004,73 +9145,61 @@ func validateLiveEvolutionOutcomeForCommand(command LiveEvolutionCommand, outcom
 func validateAppliedEvolutionOutcome(templateID string, command EvolutionCommand, outcome LiveEvolutionOutcome) error {
 	switch command.Operation {
 	case "apply_patch":
-		if outcome.Result != "patch_applied" || command.Patch == nil {
+		if outcome.Result != LiveEvolutionPatchApplied || outcome.Edge == nil || command.Patch == nil {
 			return fmt.Errorf("Plan patch outcome does not match its command")
 		}
-		edge, err := rawJSONObject(outcome.Edge)
-		if err != nil || edge["from_plan"] != command.Patch.FromPlan ||
-			!wireValuesEqual(edge["operations"], command.Patch.Operations) {
+		if outcome.Edge.FromPlan != command.Patch.FromPlan ||
+			!wireValuesEqual(outcome.Edge.Operations, command.Patch.Operations) {
 			return fmt.Errorf("Plan patch outcome does not match its command")
 		}
 	case "set_rollout", "observe":
-		if outcome.Result != "applied" {
+		if outcome.Result != LiveEvolutionApplied {
 			return fmt.Errorf("live-evolution outcome does not match its command")
 		}
 	case "select_occurrence":
-		if outcome.Result != "occurrence_selected" || outcome.Pin == nil || command.ExecutionBinding == nil ||
+		if outcome.Result != LiveEvolutionOccurrenceSelected || outcome.Pin == nil || command.ExecutionBinding == nil ||
 			outcome.Pin.TemplateID != templateID || outcome.Pin.OccurrenceID != command.OccurrenceID ||
 			outcome.Pin.SelectionID != command.SelectionID ||
 			outcome.Pin.ExecutionBinding != *command.ExecutionBinding {
 			return fmt.Errorf("occurrence selection outcome does not match its command")
 		}
 	case "migrate":
-		if outcome.Result != "migrated" || command.Migration == nil {
+		if outcome.Result != LiveEvolutionMigrated || outcome.MigrationReceipt == nil || command.Migration == nil {
 			return fmt.Errorf("migration outcome does not match its command")
 		}
-		receipt, err := rawJSONObject(outcome.Receipt)
-		if err != nil || !wireValuesEqual(receipt["request"], *command.Migration) {
+		if !wireValuesEqual(outcome.MigrationReceipt.Request, *command.Migration) {
 			return fmt.Errorf("migration outcome does not match its command")
 		}
 	case "restart_under_new_plan":
-		if outcome.Result != "restart_authorized" || command.Restart == nil {
+		if outcome.Result != LiveEvolutionRestartAuthorized || outcome.RestartReceipt == nil || command.Restart == nil {
 			return fmt.Errorf("restart outcome does not match its command")
 		}
-		receipt, err := rawJSONObject(outcome.Receipt)
-		if err != nil || !wireValuesEqual(receipt["request"], *command.Restart) {
+		if !wireValuesEqual(outcome.RestartReceipt.Request, *command.Restart) {
 			return fmt.Errorf("restart outcome does not match its command")
 		}
 	case "shadow":
-		if outcome.Result != "shadow_recorded" || command.Shadow == nil {
+		if outcome.Result != LiveEvolutionShadowRecorded || outcome.Comparison == nil || command.Shadow == nil {
 			return fmt.Errorf("shadow outcome does not match its command")
 		}
-		comparison, err := rawJSONObject(outcome.Comparison)
-		if err != nil {
-			return err
-		}
+		comparison := outcome.Comparison
 		request := command.Shadow
-		for field, expected := range map[string]string{
-			"comparison_id": request.ComparisonID, "decision_id": request.DecisionID,
-			"subject": request.Subject, "primary_plan": request.PrimaryPlan,
-			"shadow_plan": request.ShadowPlan, "driver_id": request.DriverID,
-			"driver_revision":   request.DriverRevision,
-			"comparison_policy": request.ComparisonPolicy,
-		} {
-			if comparison[field] != expected {
-				return fmt.Errorf("shadow outcome does not match its command")
-			}
+		if comparison.ComparisonID != request.ComparisonID ||
+			comparison.DecisionID != request.DecisionID ||
+			comparison.Subject != request.Subject ||
+			comparison.PrimaryPlan != request.PrimaryPlan ||
+			comparison.ShadowPlan != request.ShadowPlan ||
+			comparison.DriverID != request.DriverID ||
+			comparison.DriverRevision != request.DriverRevision ||
+			comparison.ComparisonPolicy != request.ComparisonPolicy {
+			return fmt.Errorf("shadow outcome does not match its command")
 		}
 	case "apply_gate":
-		if outcome.Result != "gate_applied" || command.Gate == nil {
+		if outcome.Result != LiveEvolutionGateApplied || outcome.Transition == nil || command.Gate == nil {
 			return fmt.Errorf("rollout gate outcome does not match its command")
 		}
-		transition, err := rawJSONObject(outcome.Transition)
-		if err != nil {
-			return err
-		}
-		evaluation, ok := transition["evaluation"].(map[string]any)
-		if !ok || transition["from_decision"] != command.Gate.DecisionID ||
-			transition["to_decision"] != command.NextDecisionID ||
-			!wireValuesEqual(evaluation["gate"], *command.Gate) {
+		if outcome.Transition.FromDecision != command.Gate.DecisionID ||
+			outcome.Transition.ToDecision != command.NextDecisionID ||
+			!wireValuesEqual(outcome.Transition.Evaluation.Gate, *command.Gate) {
 			return fmt.Errorf("rollout gate outcome does not match its command")
 		}
 	default:
@@ -9414,10 +9543,12 @@ func parseHexQuad(input []byte, start int) (uint16, bool) {
 	return value, true
 }
 
-var rawMessageType = reflect.TypeOf(json.RawMessage{})
-var jsonMarshalerType = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
-var textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
-var textAppenderType = reflect.TypeOf((*encoding.TextAppender)(nil)).Elem()
+var rawMessageType = reflect.TypeFor[json.RawMessage]()
+var jsonValueType = reflect.TypeFor[JSONValue]()
+var schemaType = reflect.TypeFor[Schema]()
+var jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
+var textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
+var textAppenderType = reflect.TypeFor[encoding.TextAppender]()
 
 func isOwnedStrictJSONMarshaler(valueType reflect.Type) bool {
 	for valueType.Kind() == reflect.Pointer {
@@ -9425,15 +9556,26 @@ func isOwnedStrictJSONMarshaler(valueType reflect.Type) bool {
 	}
 	return slices.Contains([]reflect.Type{
 		rawMessageType,
-		reflect.TypeOf(ArtifactRecord{}),
-		reflect.TypeOf(DurableCommand{}),
-		reflect.TypeOf(DurableResponse{}),
-		reflect.TypeOf(DurableRunItemSelector{}),
-		reflect.TypeOf(InlineData{}),
-		reflect.TypeOf(ResourceIntegrity{}),
-		reflect.TypeOf(RolloutMode{}),
-		reflect.TypeOf(EvolutionCommand{}),
-		reflect.TypeOf(WorkResolution{}),
+		jsonValueType,
+		schemaType,
+		reflect.TypeFor[ArtifactRecord](),
+		reflect.TypeFor[ComponentOutcome](),
+		reflect.TypeFor[DurableBoundary](),
+		reflect.TypeFor[DurableCommand](),
+		reflect.TypeFor[DurableResponse](),
+		reflect.TypeFor[DurableRunItem](),
+		reflect.TypeFor[DurableRunItemSelector](),
+		reflect.TypeFor[DurableWaitKind](),
+		reflect.TypeFor[EvolutionCommand](),
+		reflect.TypeFor[Expression](),
+		reflect.TypeFor[InlineData](),
+		reflect.TypeFor[LiveEvolutionOutcome](),
+		reflect.TypeFor[ResourceIntegrity](),
+		reflect.TypeFor[RolloutMode](),
+		reflect.TypeFor[RunExecutionStatus](),
+		reflect.TypeFor[Step](),
+		reflect.TypeFor[WaitSpec](),
+		reflect.TypeFor[WorkResolution](),
 	}, valueType)
 }
 
@@ -9473,6 +9615,24 @@ func validateGoJSONStringsAt(value reflect.Value, active map[jsonVisit]bool) err
 		}
 		_, err := decodeUniqueJSON(value.Bytes())
 		return err
+	}
+	if value.Type() == jsonValueType {
+		jv := value.Interface().(JSONValue)
+		if jv.IsZero() {
+			return nil
+		}
+		_, err := decodeUniqueJSON(jv.raw)
+		return err
+	}
+	if value.Type() == schemaType {
+		s := value.Interface().(Schema)
+		if len(s.raw) == 0 {
+			return nil
+		}
+		if !s.IsValid() {
+			return fmt.Errorf("JSON Schema is invalid")
+		}
+		return nil
 	}
 	if implementsStrictJSONMarshaler(value.Type()) && !isOwnedStrictJSONMarshaler(value.Type()) {
 		return fmt.Errorf("strict JSON does not accept caller-defined marshalers")
@@ -9705,34 +9865,34 @@ func mathematicalJSONInteger(value json.Number) (*big.Int, bool, error) {
 }
 
 func interruptedFailure(request any, cause error, requestBegan bool) EngineFailure {
-	kind := "cancelled"
+	kind := FailureCategoryCancelled
 	if cause == context.DeadlineExceeded {
-		kind = "timed_out"
+		kind = FailureCategoryTimedOut
 	}
 	if requestBegan && requestIsMutating(request) {
 		return EngineFailure{
-			Category: "unknown_world_outcome", Phase: "transport",
-			Code:             "engine_response_" + kind,
-			Message:          "the Engine response was " + kind + " after a mutating request began",
-			RetryDisposition: "reconcile",
+			Category: FailureCategoryUnknownWorldOutcome, Phase: EnginePhaseTransport,
+			Code:             "engine_response_" + string(kind),
+			Message:          "the Engine response was " + string(kind) + " after a mutating request began",
+			RetryDisposition: RetryDispositionReconcile,
 		}
 	}
-	retry := "never"
-	if kind == "timed_out" {
-		retry = "retry_same_request"
+	retry := RetryDispositionNever
+	if kind == FailureCategoryTimedOut {
+		retry = RetryDispositionRetrySameRequest
 	}
 	return EngineFailure{
-		Category: kind, Phase: "transport", Code: "engine_response_" + kind,
-		Message: "the Engine response was " + kind, RetryDisposition: retry,
+		Category: kind, Phase: EnginePhaseTransport, Code: "engine_response_" + string(kind),
+		Message: "the Engine response was " + string(kind), RetryDisposition: retry,
 	}
 }
 
 func responseLossFailure(request any, code string) EngineFailure {
 	if requestIsMutating(request) {
 		return EngineFailure{
-			Category: "unknown_world_outcome", Phase: "transport", Code: code,
+			Category: FailureCategoryUnknownWorldOutcome, Phase: EnginePhaseTransport, Code: code,
 			Message:          "the Engine response was unavailable after a mutating request began",
-			RetryDisposition: "reconcile",
+			RetryDisposition: RetryDispositionReconcile,
 		}
 	}
 	return transportFailure(code, "the Engine response was unavailable")
@@ -9774,20 +9934,20 @@ func requestIsMutating(request any) bool {
 
 func transportFailure(code, message string) EngineFailure {
 	return EngineFailure{
-		Category: "transport_failure", Phase: "transport", Code: code, Message: message,
+		Category: FailureCategoryTransportFailure, Phase: EnginePhaseTransport, Code: code, Message: message,
 	}
 }
 
 func validationFailure(code, message string) EngineFailure {
 	return EngineFailure{
-		Category: "validation", Phase: "validate_request", Code: code, Message: message,
-		RetryDisposition: "correct_and_retry",
+		Category: FailureCategoryValidation, Phase: EnginePhaseValidateRequest, Code: code, Message: message,
+		RetryDisposition: RetryDispositionCorrectAndRetry,
 	}
 }
 
 func unexpectedEngineResponse(expected, received string) EngineFailure {
 	return EngineFailure{
-		Category: "contract_violation", Phase: "transport", Code: "unexpected_engine_response",
-		Message: fmt.Sprintf("expected %s, received %q", expected, received), RetryDisposition: "never",
+		Category: FailureCategoryContractViolation, Phase: EnginePhaseTransport, Code: "unexpected_engine_response",
+		Message: fmt.Sprintf("expected %s, received %q", expected, received), RetryDisposition: RetryDispositionNever,
 	}
 }
