@@ -30,34 +30,38 @@ struct ChargeReceipt {
 
 #[test]
 fn simple_flow_seals_to_same_plan_id_as_layer1() {
-    let layer1 = FlowBuilder::new("checkout", json!({"type": "object"}), json!({"type": "object"}))
-        .component(
-            "pricing.quote",
-            json!({"type": "object"}),
-            json!({"type": "object"}),
-            COMPONENT_OUTPUT_ARTIFACT_KIND,
-            BTreeMap::new(),
-        )
-        .effect_contract(
-            "billing.charge",
-            json!({"type": "object"}),
-            json!({"type": "object"}),
-            effect_on_commit(),
-            BTreeMap::new(),
-        )
-        .call("step.quote", "pricing.quote", Expression::Input, "quote")
-        .effect(
-            "step.charge",
-            "billing.charge",
-            Expression::Binding {
-                name: "quote".to_owned(),
-            },
-            "primary",
-            None,
-        )
-        .finish(Expression::Binding {
+    let layer1 = FlowBuilder::new(
+        "checkout",
+        json!({"type": "object"}),
+        json!({"type": "object"}),
+    )
+    .component(
+        "pricing.quote",
+        json!({"type": "object"}),
+        json!({"type": "object"}),
+        COMPONENT_OUTPUT_ARTIFACT_KIND,
+        BTreeMap::new(),
+    )
+    .effect_contract(
+        "billing.charge",
+        json!({"type": "object"}),
+        json!({"type": "object"}),
+        effect_on_commit(),
+        BTreeMap::new(),
+    )
+    .call("step.quote", "pricing.quote", Expression::Input, "quote")
+    .effect(
+        "step.charge",
+        "billing.charge",
+        Expression::Binding {
             name: "quote".to_owned(),
-        });
+        },
+        "primary",
+        None,
+    )
+    .finish(Expression::Binding {
+        name: "quote".to_owned(),
+    });
 
     let mut flow = SimpleFlow::<Order, Quote>::new("checkout");
     let quote = flow.call::<Order, Quote>("step.quote", "pricing.quote", flow.input(), "quote");
@@ -149,4 +153,112 @@ fn local_app_runs_in_process_and_reconciles_unknown_without_double_charge() {
     );
     assert_eq!(ledger.lock().expect("lock").len(), 1);
     assert_eq!(*reconciliations.lock().expect("lock"), 1);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct AttemptContext {
+    attempt: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct PatchProposal {
+    attempt: u32,
+    patch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CriterionEnvelope {
+    candidate: PatchProposal,
+    attempt: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct EmptyInput {}
+
+#[test]
+fn verified_scope_aborts_failed_attempt_with_zero_mutations_and_converges() {
+    let mut flow = SimpleFlow::<EmptyInput, PatchProposal>::new("verified_release");
+    let verified = flow.verified_scope::<PatchProposal, _, _>(
+        "scope.verify",
+        Some(3),
+        Some("attempt_ctx".to_owned()),
+        false,
+        |s| {
+            s.call(
+                "step.propose",
+                "agent.propose",
+                Expression::Binding {
+                    name: "attempt_ctx".to_owned(),
+                },
+                "proposal",
+            )
+            .effect(
+                "step.publish",
+                "release.publish",
+                effect_on_commit(),
+                Expression::Binding {
+                    name: "proposal".to_owned(),
+                },
+                "primary",
+            )
+            .result(Expression::Binding {
+                name: "proposal".to_owned(),
+            })
+        },
+        |c| {
+            c.call("step.check", "verifier.check", Expression::Input, "verdict")
+                .result(Expression::Binding {
+                    name: "verdict".to_owned(),
+                })
+        },
+        "verified",
+    );
+    let candidate = flow.finish_binding(&verified);
+
+    let published = Arc::new(Mutex::new(0_u32));
+    let pub_exec = Arc::clone(&published);
+
+    let app = LocalApp::new()
+        .component::<AttemptContext, PatchProposal, _>("agent.propose", |ctx| {
+            Ok(PatchProposal {
+                attempt: ctx.attempt,
+                patch: if ctx.attempt >= 2 {
+                    "clean".to_owned()
+                } else {
+                    "flawed".to_owned()
+                },
+            })
+        })
+        .component::<CriterionEnvelope, serde_json::Value, _>("verifier.check", |env| {
+            let proposal = env.candidate;
+            if proposal.patch == "clean" {
+                Ok(json!({ "status": "satisfied", "evidence": { "checked": true } }))
+            } else {
+                Ok(json!({
+                    "status": "violated",
+                    "fingerprint": { "law": "quality", "checkpoint": "check", "code": "flawed_patch" },
+                    "counterexample": proposal
+                }))
+            }
+        })
+        .effect::<PatchProposal, PatchProposal, _, _>(
+            "release.publish",
+            move |proposal, _| {
+                *pub_exec.lock().expect("lock") += 1;
+                Ok(SimpleEffectOutcome::Applied(proposal))
+            },
+            |proposal, _| Ok(SimpleReconcileOutcome::ResolvedApplied(proposal)),
+        );
+
+    let out = app
+        .run(&candidate, &EmptyInput {}, "run:rust-verified-scope")
+        .expect("verified scope run");
+    assert_eq!(
+        out,
+        PatchProposal {
+            attempt: 2,
+            patch: "clean".to_owned()
+        }
+    );
+    assert_eq!(*published.lock().expect("lock"), 1);
 }

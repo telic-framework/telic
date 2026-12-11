@@ -139,6 +139,79 @@ class SimpleLayer3Test(unittest.TestCase):
             self.assertEqual(boundary["status"], "completed")
             self.assertEqual(boundary["result"]["value"], {"hello": "durable"})
 
+    def test_verified_scope_aborts_failed_attempt_with_zero_mutations_and_converges(self) -> None:
+        assert self.telic_bin is not None
+        flow = (
+            define_flow("verified_release")
+            .verified_scope(
+                "scope.verify",
+                max_attempts=3,
+                context_bind="attempt_ctx",
+                body=lambda s: (
+                    s.call(
+                        "step.propose",
+                        "agent.propose",
+                        {"kind": "binding", "name": "attempt_ctx"},
+                        "proposal",
+                    )
+                    .effect(
+                        "step.publish",
+                        "release.publish",
+                        EffectProfiles.on_commit(),
+                        {"kind": "binding", "name": "proposal"},
+                        "primary",
+                    )
+                    .result({"kind": "binding", "name": "proposal"})
+                ),
+                criterion=lambda c: c.call(
+                    "step.check",
+                    "verifier.check",
+                    {"kind": "input"},
+                    "verdict",
+                ).result({"kind": "binding", "name": "verdict"}),
+                bind="verified",
+            )
+            .finish_binding("verified")
+        )
+        published = 0
+        app = LocalApp(executable=self.telic_bin)
+
+        @app.component("agent.propose")
+        def propose(ctx: Json) -> Json:
+            assert isinstance(ctx, dict)
+            attempt = ctx["attempt"]
+            assert isinstance(attempt, int)
+            return {"attempt": attempt, "patch": "clean" if attempt >= 2 else "flawed"}
+
+        @app.component("verifier.check")
+        def check(envelope: Json) -> Json:
+            assert isinstance(envelope, dict)
+            proposal = envelope["candidate"]
+            assert isinstance(proposal, dict)
+            if proposal["patch"] == "clean":
+                return {"status": "satisfied", "evidence": {"checked": True}}
+            return {
+                "status": "violated",
+                "fingerprint": {"law": "quality", "checkpoint": "check", "code": "flawed_patch"},
+                "counterexample": proposal,
+            }
+
+        def publish_effect(proposal: Json, _intent_id: str) -> LocalEffectOutcome:
+            nonlocal published
+            published += 1
+            assert isinstance(proposal, dict)
+            return {"outcome": "applied", "value": {"published": published, **proposal}}
+
+        app.effect(
+            "release.publish",
+            execute=publish_effect,
+            reconcile=lambda p, _: {"resolution": "resolved_applied", "value": p},
+        )
+
+        result = app.run(flow, {}, run_id="run:py-verified-scope")
+        self.assertEqual(result, {"attempt": 2, "patch": "clean"})
+        self.assertEqual(published, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

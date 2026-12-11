@@ -146,8 +146,14 @@ flow:
         let desugared = desugar_manifest_value(doc).expect("desugar");
         let manifest: Manifest = serde_json::from_value(desugared).expect("manifest");
         let profile = &manifest.flow.effects[0].profile;
-        assert_eq!(serde_json::to_value(profile.mutation).unwrap(), json!(mutation));
-        assert_eq!(serde_json::to_value(profile.dispatch).unwrap(), json!(dispatch));
+        assert_eq!(
+            serde_json::to_value(profile.mutation).unwrap(),
+            json!(mutation)
+        );
+        assert_eq!(
+            serde_json::to_value(profile.dispatch).unwrap(),
+            json!(dispatch)
+        );
         assert_eq!(profile.irreversible, irreversible);
         assert!(profile.keyed_idempotency);
     }

@@ -26,6 +26,7 @@ telic-evolution.workspace = true
 telic-executor-process.workspace = true
 telic-manifest.workspace = true
 telic-oracle.workspace = true
+telic-profile-protocol.workspace = true
 telic-resource.workspace = true
 telic-runtime.workspace = true
 telic-store-sqlite.workspace = true

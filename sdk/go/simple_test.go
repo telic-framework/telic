@@ -119,3 +119,96 @@ func TestSimpleFlowPlanIDParityAndLocalAppReconcile(t *testing.T) {
 		t.Fatalf("expected 1 charge and 1 reconciliation, got charges=%d reconciliations=%d", len(ledger), reconciliations)
 	}
 }
+
+type goAttemptCtx struct {
+	Attempt int `json:"attempt"`
+}
+
+type goProposal struct {
+	Attempt int    `json:"attempt"`
+	Patch   string `json:"patch"`
+}
+
+type goVerdict struct {
+	Status         string            `json:"status"`
+	Evidence       map[string]bool   `json:"evidence,omitempty"`
+	Fingerprint    map[string]string `json:"fingerprint,omitempty"`
+	Counterexample *goProposal       `json:"counterexample,omitempty"`
+}
+
+func TestSimpleVerifiedScopeConvergesWithZeroLeakedMutations(t *testing.T) {
+	telicBin := os.Getenv("TELIC_BIN")
+	if telicBin == "" {
+		t.Skip("TELIC_BIN not set")
+	}
+
+	flow, err := telic.NewSimpleFlow[map[string]string, goProposal]("verified_release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified := telic.SimpleVerifiedScope[map[string]string, goProposal, goProposal](
+		flow,
+		"scope.verify",
+		3,
+		"attempt_ctx",
+		false,
+		func(s *telic.SimpleRegionBuilder) telic.Region {
+			return s.
+				Call("step.propose", "agent.propose", telic.BindingExpr("attempt_ctx"), "proposal").
+				Effect("step.publish", "release.publish", telic.EffectProfileOnCommit(), telic.BindingExpr("proposal"), "primary").
+				Result(telic.BindingExpr("proposal"))
+		},
+		func(c *telic.SimpleRegionBuilder) telic.Region {
+			return c.
+				Call("step.check", "verifier.check", telic.InputExpr(), "verdict").
+				Result(telic.BindingExpr("verdict"))
+		},
+		"verified",
+	)
+	candidate := flow.FinishBinding(verified)
+
+	published := 0
+	app := telic.NewLocalApp(telic.CliEngine{Executable: telicBin})
+	telic.RegisterLocalComponent(app, "agent.propose", func(ctx goAttemptCtx) (goProposal, error) {
+		patch := "flawed"
+		if ctx.Attempt >= 2 {
+			patch = "clean"
+		}
+		return goProposal{Attempt: ctx.Attempt, Patch: patch}, nil
+	})
+	type goCriterionEnvelope struct {
+		Candidate goProposal `json:"candidate"`
+		Attempt   int        `json:"attempt"`
+	}
+	telic.RegisterLocalComponent(app, "verifier.check", func(env goCriterionEnvelope) (goVerdict, error) {
+		p := env.Candidate
+		if p.Patch == "clean" {
+			return goVerdict{Status: "satisfied", Evidence: map[string]bool{"checked": true}}, nil
+		}
+		cp := p
+		return goVerdict{
+			Status:         "violated",
+			Fingerprint:    map[string]string{"law": "quality", "checkpoint": "check", "code": "flawed_patch"},
+			Counterexample: &cp,
+		}, nil
+	})
+	telic.RegisterLocalEffect(
+		app,
+		"release.publish",
+		func(p goProposal, _ string) (telic.SimpleEffectOutcome[goProposal], error) {
+			published++
+			return telic.SimpleEffectOutcome[goProposal]{Outcome: telic.SimpleEffectApplied, Value: p}, nil
+		},
+		func(p goProposal, _ string) (telic.SimpleReconcileOutcome[goProposal], error) {
+			return telic.SimpleReconcileOutcome[goProposal]{Resolution: telic.SimpleReconcileApplied, Value: p}, nil
+		},
+	)
+
+	out, err := telic.RunLocal(app, candidate, map[string]string{}, "run:go-verified-scope")
+	if err != nil {
+		t.Fatalf("RunLocal verified scope failed: %v", err)
+	}
+	if out.Attempt != 2 || out.Patch != "clean" || published != 1 {
+		t.Fatalf("unexpected convergence outcome: out=%+v published=%d", out, published)
+	}
+}

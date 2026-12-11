@@ -2422,6 +2422,7 @@ dependencies = [
  "telic-executor-process",
  "telic-manifest",
  "telic-oracle",
+ "telic-profile-protocol",
  "telic-resource",
  "telic-runtime",
  "telic-store-sqlite",

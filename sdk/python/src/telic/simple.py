@@ -33,11 +33,15 @@ from .typed import (
 )
 from .types import (
     COMPONENT_OUTPUT_ARTIFACT_KIND,
+    ConvergenceSpec,
     EffectProfile,
     EnginePluginTarget,
     Expression,
     Json,
+    Region,
     Schema,
+    ScopeCriterion,
+    Step,
     WaitSpec,
 )
 
@@ -113,6 +117,70 @@ def discover_cli_engine(executable: str | Path | None = None) -> object:
         if candidate.is_file():
             return CliEngine(str(candidate))
     return CliEngine("telic")
+
+
+class SimpleRegionBuilder:
+    """Lightweight region builder used inside ``SimpleFlow.verified_scope``."""
+
+    def __init__(
+        self,
+        ensure_component: Callable[[str], None],
+        ensure_effect: Callable[[str, EffectProfile], None],
+    ) -> None:
+        self._steps: list[Step] = []
+        self._ensure_component = ensure_component
+        self._ensure_effect = ensure_effect
+
+    def call(
+        self,
+        site_id: str,
+        component_id: str,
+        input_expr: Expression,
+        bind_name: str,
+    ) -> SimpleRegionBuilder:
+        self._ensure_component(component_id)
+        self._steps.append(
+            {
+                "id": site_id,
+                "op": "call",
+                "component": component_id,
+                "input": input_expr,
+                "bind": bind_name,
+            }
+        )
+        return self
+
+    def effect(
+        self,
+        site_id: str,
+        effect_id: str,
+        profile: EffectProfile,
+        input_expr: Expression,
+        occurrence: str,
+        bind: str | None = None,
+    ) -> SimpleRegionBuilder:
+        self._ensure_effect(effect_id, profile)
+        step: Step = {
+            "id": site_id,
+            "op": "effect",
+            "effect": effect_id,
+            "input": input_expr,
+            "occurrence": occurrence,
+        }
+        if bind is not None:
+            step = {
+                "id": site_id,
+                "op": "effect",
+                "effect": effect_id,
+                "input": input_expr,
+                "occurrence": occurrence,
+                "bind": bind,
+            }
+        self._steps.append(step)
+        return self
+
+    def result(self, expr: Expression) -> Region:
+        return {"steps": self._steps, "result": expr}
 
 
 class SimpleFlow[In: Json, Out: Json]:
@@ -203,6 +271,80 @@ class SimpleFlow[In: Json, Out: Json]:
         bind: str | None = None,
     ) -> SimpleFlow[In, Out]:
         self._builder.wait(site_id, wait_spec, bind)
+        return self
+
+    def verified_scope(
+        self,
+        site_id: str,
+        *,
+        body: Callable[[SimpleRegionBuilder], Region],
+        criterion: Callable[[SimpleRegionBuilder], Region],
+        bind: str,
+        max_attempts: int | None = None,
+        context_bind: str | None = None,
+        independent_binding: bool = False,
+    ) -> SimpleFlow[In, Out]:
+        """Declare a criterion-guarded, optionally bounded-convergence Scope."""
+        codec: TypedCodec[Json] = _passthrough_codec()
+
+        def ensure_component(component_id: str) -> None:
+            if component_id not in self._declared_components:
+                self._declared_components.add(component_id)
+                self._builder.component(
+                    ComponentRef(
+                        operation_id=component_id,
+                        input_schema=OPEN_OBJECT_SCHEMA,
+                        output_schema=OPEN_OBJECT_SCHEMA,
+                        input_codec=codec,
+                        output_codec=codec,
+                        output_artifact_kind=COMPONENT_OUTPUT_ARTIFACT_KIND,
+                        requirements={},
+                    )
+                )
+
+        def ensure_effect(effect_id: str, profile: EffectProfile) -> None:
+            if effect_id not in self._declared_effects:
+                self._declared_effects.add(effect_id)
+                self._builder.effect_contract(
+                    EffectRef(
+                        operation_id=effect_id,
+                        input_schema=OPEN_OBJECT_SCHEMA,
+                        output_schema=OPEN_OBJECT_SCHEMA,
+                        profile=profile,
+                        input_codec=codec,
+                        output_codec=codec,
+                        requirements={},
+                    )
+                )
+
+        body_region = body(SimpleRegionBuilder(ensure_component, ensure_effect))
+        criterion_region = criterion(SimpleRegionBuilder(ensure_component, ensure_effect))
+        criterion_def_id = f"{site_id}.criterion"
+        self._builder.definition(
+            criterion_def_id,
+            OPEN_OBJECT_SCHEMA,
+            OPEN_OBJECT_SCHEMA,
+            criterion_region,
+        )
+        scope_criterion: ScopeCriterion = {
+            "definition": criterion_def_id,
+            "independent_binding": independent_binding,
+        }
+        if max_attempts is not None:
+            convergence: ConvergenceSpec = (
+                {"max_attempts": max_attempts, "context_bind": context_bind}
+                if context_bind is not None
+                else {"max_attempts": max_attempts}
+            )
+            self._builder.scope_with_convergence(
+                site_id,
+                body_region,
+                convergence,
+                scope_criterion,
+                bind,
+            )
+        else:
+            self._builder.scope_with_criterion(site_id, body_region, scope_criterion, bind)
         return self
 
     def finish_binding(self, binding_name: str) -> TypedPlanCandidate[In, Out]:

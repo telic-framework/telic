@@ -159,6 +159,119 @@ func SimpleEffect[In, Out, EIn, EOut any](
 	ProposeEffect(flow.builder, siteID, ref, input, occurrence)
 }
 
+// SimpleRegionBuilder constructs a Region for SimpleVerifiedScope bodies and criteria.
+type SimpleRegionBuilder struct {
+	steps      []Step
+	components []string
+	effects    []simpleEffectDecl
+}
+
+type simpleEffectDecl struct {
+	id      string
+	profile EffectProfile
+}
+
+// NewSimpleRegion creates an empty SimpleRegionBuilder.
+func NewSimpleRegion() *SimpleRegionBuilder {
+	return &SimpleRegionBuilder{}
+}
+
+// Call appends a repeatable component call step to the region.
+func (r *SimpleRegionBuilder) Call(siteID, componentID string, input Expression, bindName string) *SimpleRegionBuilder {
+	r.components = append(r.components, componentID)
+	var bindPtr *string
+	if bindName != "" {
+		b := bindName
+		bindPtr = &b
+	}
+	r.steps = append(r.steps, Step{
+		ID:        siteID,
+		Op:        "call",
+		Component: componentID,
+		Input:     &input,
+		Bind:      bindPtr,
+	})
+	return r
+}
+
+// Effect appends an external effect step to the region.
+func (r *SimpleRegionBuilder) Effect(
+	siteID, effectID string,
+	profile EffectProfile,
+	input Expression,
+	occurrence string,
+) *SimpleRegionBuilder {
+	r.effects = append(r.effects, simpleEffectDecl{id: effectID, profile: profile})
+	r.steps = append(r.steps, Step{
+		ID:         siteID,
+		Op:         "effect",
+		Effect:     effectID,
+		Input:      &input,
+		Occurrence: occurrence,
+	})
+	return r
+}
+
+// Result finalizes the region with its result expression.
+func (r *SimpleRegionBuilder) Result(expr Expression) Region {
+	return Region{Steps: r.steps, Result: expr}
+}
+
+// SimpleVerifiedScope declares a criterion-guarded, bounded-convergence Scope on a SimpleFlow.
+func SimpleVerifiedScope[In, Out, SOut any](
+	flow *SimpleFlow[In, Out],
+	siteID string,
+	maxAttempts int,
+	contextBind string,
+	independentBinding bool,
+	buildBody func(*SimpleRegionBuilder) Region,
+	buildCriterion func(*SimpleRegionBuilder) Region,
+	bindName string,
+) Binding[SOut] {
+	openSchema, _ := SchemaFromRaw(json.RawMessage(`{"type":"object"}`))
+	bodyBuilder := NewSimpleRegion()
+	bodyRegion := buildBody(bodyBuilder)
+	critBuilder := NewSimpleRegion()
+	critRegion := buildCriterion(critBuilder)
+
+	for _, compID := range append(bodyBuilder.components, critBuilder.components...) {
+		if _, ok := flow.declaredComponents[compID]; !ok {
+			flow.declaredComponents[compID] = struct{}{}
+			flow.builder.Component(compID, openSchema, openSchema, ComponentOutputArtifactKind, map[string]string{})
+		}
+	}
+	for _, eff := range append(bodyBuilder.effects, critBuilder.effects...) {
+		if _, ok := flow.declaredEffects[eff.id]; !ok {
+			flow.declaredEffects[eff.id] = struct{}{}
+			flow.builder.EffectContract(eff.id, openSchema, openSchema, eff.profile, map[string]string{})
+		}
+	}
+
+	critDefID := siteID + ".criterion"
+	flow.builder.Definition(Definition{
+		ID:           critDefID,
+		InputSchema:  openSchema,
+		OutputSchema: openSchema,
+		Body:         critRegion,
+	})
+	criterion := ScopeCriterion{
+		Definition:         critDefID,
+		IndependentBinding: independentBinding,
+	}
+	if maxAttempts > 0 {
+		flow.builder.ScopeWithConvergence(
+			siteID,
+			bodyRegion,
+			ConvergenceSpec{MaxAttempts: uint32(maxAttempts), ContextBind: contextBind},
+			criterion,
+			bindName,
+		)
+	} else {
+		flow.builder.ScopeWithCriterion(siteID, bodyRegion, criterion, bindName)
+	}
+	return NewBinding[SOut](bindName)
+}
+
 // SimpleEffectStatus represents the world outcome returned by a local Go effect handler.
 type SimpleEffectStatus string
 

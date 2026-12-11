@@ -198,8 +198,7 @@ fn desugar_steps(steps: &mut [Value]) -> ManifestResult<()> {
                 if let Some(criterion) = obj.get_mut("criterion").and_then(Value::as_object_mut)
                     && criterion.contains_key("steps")
                 {
-                    if let Some(c_steps) =
-                        criterion.get_mut("steps").and_then(Value::as_array_mut)
+                    if let Some(c_steps) = criterion.get_mut("steps").and_then(Value::as_array_mut)
                     {
                         desugar_steps(c_steps)?;
                     }

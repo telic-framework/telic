@@ -12,8 +12,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use telic_core::{
-    COMPONENT_OUTPUT_ARTIFACT_KIND, DispatchPolicy, EffectProfile, Expression, MutationKind,
-    ReconciliationMode, ReconciliationResolution, WaitSpec, WorldOutcome,
+    COMPONENT_OUTPUT_ARTIFACT_KIND, ConvergenceSpec, DispatchPolicy, EffectProfile, Expression,
+    MutationKind, Operation, ReconciliationMode, ReconciliationResolution, Region, ScopeCriterion,
+    Step, WaitSpec, WorldOutcome,
 };
 use telic_runtime::{
     EmbeddedRuntime, EngineFailure, EngineFailureCategory, EnginePhase, EngineResult,
@@ -71,6 +72,90 @@ pub const fn effect_requires_approval() -> EffectProfile {
         reconciliation: ReconciliationMode::Queryable,
         keyed_idempotency: true,
         irreversible: false,
+    }
+}
+
+/// Lightweight region builder used inside [`SimpleFlow::verified_scope`].
+pub struct SimpleRegionBuilder {
+    steps: Vec<Step>,
+    components: Vec<String>,
+    effects: Vec<(String, EffectProfile)>,
+}
+
+impl Default for SimpleRegionBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SimpleRegionBuilder {
+    /// Start an empty region builder.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            steps: Vec::new(),
+            components: Vec::new(),
+            effects: Vec::new(),
+        }
+    }
+
+    /// Add a repeatable component call step.
+    #[must_use]
+    pub fn call(
+        mut self,
+        site_id: impl Into<String>,
+        component_id: impl Into<String>,
+        input: Expression,
+        bind: impl Into<String>,
+    ) -> Self {
+        let comp = component_id.into();
+        self.components.push(comp.clone());
+        self.steps.push(Step {
+            id: site_id.into(),
+            operation: Operation::Call {
+                component: comp,
+                input,
+                bind: Some(bind.into()),
+            },
+        });
+        self
+    }
+
+    /// Stage an external effect inside this region.
+    #[must_use]
+    pub fn effect(
+        mut self,
+        site_id: impl Into<String>,
+        effect_id: impl Into<String>,
+        profile: EffectProfile,
+        input: Expression,
+        occurrence: impl Into<String>,
+    ) -> Self {
+        let eff = effect_id.into();
+        self.effects.push((eff.clone(), profile));
+        self.steps.push(Step {
+            id: site_id.into(),
+            operation: Operation::Effect {
+                effect: eff,
+                input,
+                occurrence: occurrence.into(),
+                bind: None,
+            },
+        });
+        self
+    }
+
+    /// Finalize this region with its result expression.
+    #[must_use]
+    pub fn result(self, expr: Expression) -> (Region, Vec<String>, Vec<(String, EffectProfile)>) {
+        (
+            Region {
+                steps: self.steps,
+                result: expr,
+            },
+            self.components,
+            self.effects,
+        )
     }
 }
 
@@ -175,6 +260,92 @@ impl<In, Out> SimpleFlow<In, Out> {
             .take()
             .expect("SimpleFlow builder must be present before finish");
         self.builder = Some(builder.wait(site_id, wait, bind));
+    }
+
+    /// Declare a criterion-guarded, bounded-convergence Scope.
+    ///
+    /// Mutating `on_scope_commit` effects staged inside `body` are held until `criterion`
+    /// returns `Satisfied`; failed attempts abort with 0 released mutations.
+    ///
+    /// # Panics
+    /// Panics if called after the builder has been consumed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn verified_scope<SOut, FBody, FCrit>(
+        &mut self,
+        site_id: impl Into<String>,
+        max_attempts: Option<u32>,
+        context_bind: Option<String>,
+        independent_binding: bool,
+        body_fn: FBody,
+        criterion_fn: FCrit,
+        bind: impl Into<String>,
+    ) -> Binding<SOut>
+    where
+        FBody: FnOnce(SimpleRegionBuilder) -> (Region, Vec<String>, Vec<(String, EffectProfile)>),
+        FCrit: FnOnce(SimpleRegionBuilder) -> (Region, Vec<String>, Vec<(String, EffectProfile)>),
+    {
+        let site = site_id.into();
+        let bind_name = bind.into();
+        let (body_region, body_comps, body_effs) = body_fn(SimpleRegionBuilder::new());
+        let (crit_region, crit_comps, crit_effs) = criterion_fn(SimpleRegionBuilder::new());
+
+        let mut builder = self
+            .builder
+            .take()
+            .expect("SimpleFlow builder must be present before finish");
+
+        for comp_id in body_comps.into_iter().chain(crit_comps) {
+            if self.declared_components.insert(comp_id.clone()) {
+                let key = ComponentKey::<(), ()>::new(
+                    comp_id,
+                    json!({ "type": "object" }),
+                    json!({ "type": "object" }),
+                    COMPONENT_OUTPUT_ARTIFACT_KIND,
+                    BTreeMap::new(),
+                );
+                builder = builder.declare_component(&key);
+            }
+        }
+        for (eff_id, profile) in body_effs.into_iter().chain(crit_effs) {
+            if self.declared_effects.insert(eff_id.clone()) {
+                let key = EffectKey::<(), ()>::new(
+                    eff_id,
+                    json!({ "type": "object" }),
+                    json!({ "type": "object" }),
+                    profile,
+                    BTreeMap::new(),
+                );
+                builder = builder.declare_effect(&key);
+            }
+        }
+
+        let criterion_def_id = format!("{site}.criterion");
+        builder = builder.definition(
+            criterion_def_id.clone(),
+            json!({ "type": "object" }),
+            json!({ "type": "object" }),
+            crit_region,
+        );
+        let criterion = ScopeCriterion {
+            definition: criterion_def_id,
+            independent_binding,
+        };
+        builder = if let Some(attempts) = max_attempts {
+            builder.scope_with_convergence(
+                site,
+                body_region,
+                ConvergenceSpec {
+                    max_attempts: attempts,
+                    context_bind,
+                },
+                criterion,
+                bind_name.clone(),
+            )
+        } else {
+            builder.scope_with_criterion(site, body_region, criterion, bind_name.clone())
+        };
+        self.builder = Some(builder);
+        Binding::new(bind_name)
     }
 
     /// Finish the Flow returning a typed binding.
@@ -313,8 +484,8 @@ impl LocalApp {
                 serde_json::from_value(raw).map_err(|err| format!("input decode: {err}"))?;
             match execute(typed_in, intent_id)? {
                 SimpleEffectOutcome::Applied(out) => {
-                    let encoded = serde_json::to_value(out)
-                        .map_err(|err| format!("output encode: {err}"))?;
+                    let encoded =
+                        serde_json::to_value(out).map_err(|err| format!("output encode: {err}"))?;
                     Ok((WorldOutcome::Applied, Some(encoded)))
                 }
                 SimpleEffectOutcome::NotApplied => Ok((WorldOutcome::NotApplied, None)),
@@ -326,8 +497,8 @@ impl LocalApp {
                 serde_json::from_value(raw).map_err(|err| format!("input decode: {err}"))?;
             match reconcile(typed_in, intent_id)? {
                 SimpleReconcileOutcome::ResolvedApplied(out) => {
-                    let encoded = serde_json::to_value(out)
-                        .map_err(|err| format!("output encode: {err}"))?;
+                    let encoded =
+                        serde_json::to_value(out).map_err(|err| format!("output encode: {err}"))?;
                     Ok((ReconciliationResolution::ResolvedApplied, Some(encoded)))
                 }
                 SimpleReconcileOutcome::ResolvedNotApplied => {

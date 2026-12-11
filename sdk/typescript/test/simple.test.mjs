@@ -104,3 +104,53 @@ test("LocalApp.runDurable persists a completed run to local SQLite", async (t) =
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("SimpleFlow.verifiedScope aborts failed attempt with 0 released mutations and commits on convergence", async (t) => {
+  if (!TELIC_BIN) {
+    t.skip("TELIC_BIN not set");
+    return;
+  }
+  const flow = defineFlow("verified_release")
+    .verifiedScope("scope.verify", {
+      maxAttempts: 3,
+      contextBind: "attempt_ctx",
+      body: (s) =>
+        s
+          .call("step.propose", "agent.propose", { kind: "binding", name: "attempt_ctx" }, "proposal")
+          .effect("step.publish", "release.publish", EffectProfiles.onCommit(), { kind: "binding", name: "proposal" }, "primary")
+          .result({ kind: "binding", name: "proposal" }),
+      criterion: (c) =>
+        c
+          .call("step.check", "verifier.check", { kind: "input" }, "verdict")
+          .result({ kind: "binding", name: "verdict" }),
+      bind: "verified",
+    })
+    .finishBinding("verified");
+
+  let published = 0;
+  const app = new LocalApp({ executable: TELIC_BIN })
+    .component("agent.propose", (ctx) => ({
+      attempt: ctx.attempt,
+      patch: ctx.attempt >= 2 ? "clean" : "flawed",
+    }))
+    .component("verifier.check", ({ candidate }) =>
+      candidate.patch === "clean"
+        ? { status: "satisfied", evidence: { checked: true } }
+        : {
+            status: "violated",
+            fingerprint: { law: "quality", checkpoint: "check", code: "flawed_patch" },
+            counterexample: candidate,
+          },
+    )
+    .effect("release.publish", {
+      execute: (proposal) => {
+        published += 1;
+        return { outcome: "applied", value: { published, ...proposal } };
+      },
+      reconcile: (proposal) => ({ resolution: "resolved_applied", value: { published, ...proposal } }),
+    });
+
+  const result = await app.run(flow, {}, { runId: "run:ts-verified-scope" });
+  assert.deepEqual(result, { attempt: 2, patch: "clean" });
+  assert.equal(published, 1);
+});

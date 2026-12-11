@@ -15,9 +15,12 @@ import {
   type Expression,
   type Json,
   processPlugin,
+  type Region,
   type Schema,
+  type ScopeCriterion,
   sqliteClock,
   sqliteStore,
+  type Step,
   type WaitSpec,
 } from "./index.js";
 import {
@@ -122,6 +125,65 @@ export interface SimpleFlowOptions<In extends Json, Out extends Json> {
   readonly outputCodec?: TypedCodec<Out>;
 }
 
+/** Options for {@link SimpleFlow.verifiedScope}. */
+export interface VerifiedScopeOptions {
+  readonly maxAttempts?: number;
+  readonly contextBind?: string;
+  readonly independentBinding?: boolean;
+  readonly body: (region: SimpleRegionBuilder) => Region;
+  readonly criterion: (region: SimpleRegionBuilder) => Region;
+  readonly bind: string;
+}
+
+/** Lightweight region builder used inside {@link SimpleFlow.verifiedScope} bodies and criteria. */
+export class SimpleRegionBuilder {
+  private readonly steps: Step[] = [];
+
+  constructor(
+    private readonly ensureComponent: (componentId: string) => void,
+    private readonly ensureEffect: (effectId: string, profile: EffectProfile) => void,
+  ) {}
+
+  /** Call a repeatable component inside this region. */
+  call(siteId: string, componentId: string, inputExpr: Expression, bindName: string): this {
+    this.ensureComponent(componentId);
+    this.steps.push({
+      id: siteId,
+      op: "call",
+      component: componentId,
+      input: inputExpr,
+      bind: bindName,
+    });
+    return this;
+  }
+
+  /** Stage an external effect inside this region (held until scope commit + criterion satisfaction). */
+  effect(
+    siteId: string,
+    effectId: string,
+    profile: EffectProfile,
+    inputExpr: Expression,
+    occurrence: string,
+    bindName?: string,
+  ): this {
+    this.ensureEffect(effectId, profile);
+    this.steps.push({
+      id: siteId,
+      op: "effect",
+      effect: effectId,
+      input: inputExpr,
+      occurrence,
+      ...(bindName === undefined ? {} : { bind: bindName }),
+    });
+    return this;
+  }
+
+  /** Complete this region with its result expression. */
+  result(expr: Expression): Region {
+    return { steps: this.steps, result: expr };
+  }
+}
+
 /** Zero-boilerplate Layer 3 builder that compiles to the exact same `telic.ir/1` Plan as Layer 1/2. */
 export class SimpleFlow<In extends Json = JsonMap, Out extends Json = JsonMap> {
   private readonly builder: TypedFlowBuilder<In, Out>;
@@ -221,6 +283,76 @@ export class SimpleFlow<In extends Json = JsonMap, Out extends Json = JsonMap> {
       this.builder.wait(siteId, wait);
     } else {
       this.builder.wait(siteId, wait, bind);
+    }
+    return this;
+  }
+
+  /**
+   * Declare a criterion-guarded, optionally bounded-convergence Scope.
+   *
+   * Mutating `on_scope_commit` effects staged inside `body` are held until `criterion`
+   * returns a `Satisfied` verdict; failed attempts abort with 0 released mutations.
+   */
+  verifiedScope(siteId: string, options: VerifiedScopeOptions): this {
+    const ensureComponent = (componentId: string): void => {
+      if (!this.declaredComponents.has(componentId)) {
+        this.declaredComponents.add(componentId);
+        this.builder.component(
+          componentRef<Json, Json>({
+            id: componentId,
+            inputSchema: OPEN_OBJECT_SCHEMA,
+            outputSchema: OPEN_OBJECT_SCHEMA,
+            inputCodec: passthroughJsonCodec<Json>(),
+            outputCodec: passthroughJsonCodec<Json>(),
+            outputArtifactKind: COMPONENT_OUTPUT_ARTIFACT_KIND,
+          }),
+        );
+      }
+    };
+    const ensureEffect = (effectId: string, profile: EffectProfile): void => {
+      if (!this.declaredEffects.has(effectId)) {
+        this.declaredEffects.add(effectId);
+        this.builder.effectContract(
+          effectRef<Json, Json>({
+            id: effectId,
+            inputSchema: OPEN_OBJECT_SCHEMA,
+            outputSchema: OPEN_OBJECT_SCHEMA,
+            profile,
+            inputCodec: passthroughJsonCodec<Json>(),
+            outputCodec: passthroughJsonCodec<Json>(),
+          }),
+        );
+      }
+    };
+
+    const bodyRegion = options.body(new SimpleRegionBuilder(ensureComponent, ensureEffect));
+    const criterionRegion = options.criterion(
+      new SimpleRegionBuilder(ensureComponent, ensureEffect),
+    );
+    const criterionDefId = `${siteId}.criterion`;
+    this.builder.definition(
+      criterionDefId,
+      OPEN_OBJECT_SCHEMA,
+      OPEN_OBJECT_SCHEMA,
+      criterionRegion,
+    );
+    const criterion: ScopeCriterion = {
+      definition: criterionDefId,
+      independent_binding: options.independentBinding ?? false,
+    };
+    if (options.maxAttempts !== undefined) {
+      this.builder.scopeWithConvergence(
+        siteId,
+        bodyRegion,
+        {
+          max_attempts: options.maxAttempts,
+          ...(options.contextBind === undefined ? {} : { context_bind: options.contextBind }),
+        },
+        criterion,
+        options.bind,
+      );
+    } else {
+      this.builder.scopeWithCriterion(siteId, bodyRegion, criterion, options.bind);
     }
     return this;
   }

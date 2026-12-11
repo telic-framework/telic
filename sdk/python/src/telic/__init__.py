@@ -7602,6 +7602,7 @@ from .simple import (
     LocalReconcileOther as LocalReconcileOther,
     LocalReconcileOutcome as LocalReconcileOutcome,
     SimpleFlow as SimpleFlow,
+    SimpleRegionBuilder as SimpleRegionBuilder,
     define_flow as define_flow,
     discover_cli_engine as discover_cli_engine,
 )
@@ -7806,6 +7807,7 @@ __all__ = [
     "seal_typed",
     "signal_typed",
     "SimpleFlow",
+    "SimpleRegionBuilder",
     "sqlite_clock",
     "sqlite_store",
     "start_typed",
