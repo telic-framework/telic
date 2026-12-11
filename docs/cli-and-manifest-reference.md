@@ -17,7 +17,7 @@ The resulting binary (`./target/debug/telic`) exposes the following closed comma
 | Command | Arguments | Purpose |
 | --- | --- | --- |
 | `telic --help` / `telic help` | *(none)* | Print categorized getting-started and engine-protocol help (exits `0`). |
-| `telic demo` | `[crash-reconcile\|convergence] [--json]` | Run a 1-second zero-setup local demonstration of honest-effect crash reconciliation (`unknown -> reconcile`, default) or oracle-gated scope convergence. |
+| `telic demo` | `[evolution\|scale\|convergence\|effects] [--json]` | Run a 1-second zero-setup local demonstration of live evolution (`evolution`, default), bounded virtual scale (`scale`), oracle-gated goal convergence (`convergence`), or honest-effect reconciliation (`effects`, alias `crash-reconcile`). |
 | `telic init` | `[dir] [--template yaml\|typescript\|python\|go\|rust] [--force]` | Scaffold a minimal, immediately runnable starter project (defaults to a self-contained sugared `telic.yaml`). Refuses to overwrite existing files unless `--force` is passed. |
 | `telic inspect` | `--store <sqlite\|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]` | Read-only inspection of persisted runs, occurrences, effects, and waits in a human-readable table/tree (or JSON). |
 

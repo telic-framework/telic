@@ -2,24 +2,38 @@
 
 [![CI](https://github.com/telic-framework/telic/actions/workflows/ci.yml/badge.svg)](https://github.com/telic-framework/telic/actions/workflows/ci.yml)
 
-**Durable workflows and AI agents that never blindly retry the real world.**
+**Long-running computation that evolves safely, scales boundedly, and converges on verified goals.**
 
-When a worker crashes, a payment API times out, or an AI agent proposes a
-change, ordinary retry loops guess and break things. Telic keeps completed work
-across restarts, turns lost external responses into `unknown -> reconcile`
-instead of duplicate side effects, and gates real-world actions behind
-independent verification.
+Telic separates program meaning (content-addressed `telic.ir/1` Plans) from
+concrete execution bindings so long-running systems and autonomous agents can:
 
-> **Pre-1.0 developer preview:** single-domain durable execution, honest
-> effects, bounded virtual work, live evolution, Z3 safety proofs, and four
+1. **Evolve live (`latest_compatible`)** — upgrade policies, models, or subflows
+   while work is in flight, keep completed history pinned to its original
+   `PlanId`, and block incompatible updates that widen effects or authority.
+2. **Scale boundedly (`StateRoot` + virtual frontiers)** — drive 100k–1M+
+   logical work items through a bounded materialized frontier, weighted-deficit
+   fairness with zero starvation, opaque cursor split/merge, and Merkle-verified
+   cold archives.
+3. **Converge verifiably (`scope` + `criterion`)** — gate real-world mutations
+   behind a pure, independent, mutant-calibrated criterion (`1..=32` attempts);
+   failed attempts abort with **0 released mutations** and pass counterexamples
+   forward.
+
+Underneath those three pillars sits a formally verified soundness bedrock:
+durable `StateRoot` CAS recovery, honest external effects (`unknown ->
+reconcile` instead of blind retries), stale-worker execution fences, and 13
+machine-checked Z3 SMT safety theorems.
+
+> **Pre-1.0 developer preview:** single-domain durable execution, live
+> evolution, bounded virtual scale, goal convergence, Z3 proofs, and four
 > strongly typed SDKs (TypeScript, Python, Rust, Go) are implemented in this
 > source tree, with no public release tag or package registry publication yet.
 > Build from a checkout — see the [conformance status ladder](docs/conformance.md#status-ladder)
-> and [roadmap](docs/roadmap.md) for exact gates and limits.
+> and [roadmap](docs/roadmap.md) for exact gates.
 
 ---
 
-## Try it in 60 seconds
+## Try the 3 pillars in 60 seconds
 
 No accounts, models, containers, or external databases needed:
 
@@ -27,58 +41,60 @@ No accounts, models, containers, or external databases needed:
 git clone https://github.com/telic-framework/telic.git
 cd telic
 cargo build -p telic-cli
-./target/debug/telic demo
+
+# 1. Live Evolution: upgrade future work v1 -> v2, keep history pinned, block unsafe widening v3
+./target/debug/telic demo evolution
+
+# 2. Bounded Scale: 100,000 virtual items behind a frontier of 8 with weighted fairness
+./target/debug/telic demo scale
+
+# 3. Goal Convergence: mutant-calibrated independent oracle gates mutating publish
+./target/debug/telic demo convergence
+
+# Soundness bedrock: honest effects (lost reply -> unknown -> reconcile)
+./target/debug/telic demo effects
 ```
 
-Real output:
+You can also scaffold and run a concise sugared `telic.yaml` anywhere:
 
-```text
-Telic demo: crash-reconcile (honest external effects)
-
-Scenario         Charge $49.00 for pro-plan; drop the gateway response after dispatch.
-1. call          pricing.quote -> $49.00 USD
-2. effect        billing.charge dispatched (intent sha256:...)
-   ! response    network response lost -> marked UNKNOWN (NOT blindly resent)
-3. reconcile     queried original intent -> ResolvedApplied (ch_demo_1)
-
-Naive retry      Would charge the card 2 times ($98.00).
-Telic result     Charges applied: 1 | Reconciliations: 1 | Settlement: settled
+```sh
+./target/debug/telic init my-flow
+./target/debug/telic apply my-flow/telic.yaml
+./target/debug/telic inspect --store sqlite --path ./state.sqlite3
 ```
-
-Also try:
-- `./target/debug/telic demo convergence` — independent oracle rejects a flawed attempt with **0 released mutations**, then verifies and commits on retry.
-- `./target/debug/telic init my-flow && ./target/debug/telic apply my-flow/telic.yaml` — scaffold and run a concise sugared `telic.yaml`.
-- `./target/debug/telic inspect --store sqlite --path ./state.sqlite3` — inspect persisted durable runs, occurrences, effects, and waits in a readable tree.
-- `cargo run -p telic-example-durable-evaluation-campaign -- demo` — crash recovery + live policy upgrade + incompatible update blocking.
 
 ---
 
-## Run your first flow in 15 lines
+## Author a verifiable, evolvable Flow in 15 lines
 
-Telic's Layer 3 ergonomic facade (`defineFlow` + `LocalApp` + `EffectProfiles`)
-runs plain functions in **TypeScript, Python, Rust, or Go** directly against the
-Rust kernel — no boilerplate JSON Schemas, artifact kinds, or custom plugin
-binaries needed.
+Telic's Layer 3 ergonomic facade (`defineFlow`, `verifiedScope`, `LocalApp`,
+`EffectProfiles`) runs plain functions in **TypeScript, Python, Rust, or Go**
+directly against the Rust kernel — emitting byte-identical `telic.ir/1` Plans
+and identical `PlanId` digests.
 
-### TypeScript
+### TypeScript (`verifiedScope` + `LocalApp`)
 
 ```ts
 import { defineFlow, EffectProfiles, LocalApp } from "./sdk/typescript/dist/src/index.js";
 
-const checkout = defineFlow("checkout")
-  .call("step.quote", "pricing.quote", { kind: "input" }, "quote")
-  .effect("step.charge", "billing.charge", EffectProfiles.onCommit(),
-          { kind: "binding", name: "quote" }, "primary")
-  .finishBinding("quote");
+const release = defineFlow("verified_release")
+  .verifiedScope("scope.verify", {
+    maxAttempts: 3,
+    contextBind: "attempt_ctx",
+    body: (s) =>
+      s
+        .call("step.propose", "agent.propose", { kind: "binding", name: "attempt_ctx" }, "proposal")
+        .effect("step.publish", "release.publish", EffectProfiles.onCommit(),
+                { kind: "binding", name: "proposal" }, "primary")
+        .result({ kind: "binding", name: "proposal" }),
+    criterion: (c) =>
+      c.call("step.check", "verifier.check", { kind: "input" }, "verdict")
+       .result({ kind: "binding", name: "verdict" }),
+    bind: "verified",
+  })
+  .finishBinding("verified");
 
-const app = new LocalApp({ executable: "./target/debug/telic" })
-  .component("pricing.quote", (order) => ({ ...order, total_cents: 4900 }))
-  .effect("billing.charge", {
-    execute: (quote, ctx) => gateway.charge(quote, ctx.intentId),
-    reconcile: (_quote, ctx) => gateway.lookup(ctx.intentId),
-  });
-
-const result = await app.run(checkout, { item: "pro-plan" });
+const result = await app.run(release, {}); // Attempt 1 rejected (0 mutations) -> Attempt 2 verified & published
 ```
 
 ### Declarative `telic.yaml` (sugared `telic.manifest/1`)
@@ -110,11 +126,8 @@ flow:
         result: $verified
 ```
 
-All four SDKs (Layer 1, Layer 2, Layer 3) and sugared `telic.yaml` compile to
-the **exact same frozen `telic.ir/1` Plan** and seal to the **exact same
-content-addressed `PlanId`**. See [docs/sdks.md](docs/sdks.md) for Python, Rust,
-and Go examples, durable SQLite runs (`app.runDurable`), and strict Layer 2
-schemas.
+See [docs/sdks.md](docs/sdks.md) for Python, Rust, and Go examples, durable
+SQLite runs (`app.runDurable`), and strict Layer 1/2 contracts.
 
 ---
 
@@ -123,35 +136,23 @@ schemas.
 ```text
 Flow -> Run -> Result
 
-Inside a Flow:  call | effect | wait | scope
+Inside a Flow:  scope | call | effect | wait
 ```
 
-| Primitive | Everyday example | Failure behavior |
-| --- | --- | --- |
-| `call` | Quote a price, call an LLM, transform data | Repeatable computation; safe to run again if its reply is lost before checkpoint. |
-| `effect` | Charge a card, deploy code, send a message | External action with an explicit policy (`onCommit`, `readOnly`, `requiresApproval`). Lost replies become `unknown` and reconcile instead of resending. |
-| `wait` | Human approval, webhook, logical timer | Durable suspension until an identified activation arrives. |
-| `scope` | Verify an AI patch before pushing | Groups steps, holds `on_scope_commit` effects until commit, and optionally requires a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
-
----
-
-## Naive retries vs. Telic
-
-| What goes wrong | Naive retry loop | Telic |
-| --- | --- | --- |
-| Payment/API times out after sending | Retries and executes twice | Marks `unknown` and reconciles the original `intent_id` |
-| AI agent proposes a broken patch | Executes or pushes anyway | Aborts scope with 0 released mutations and retries with counterexamples |
-| Worker crashes halfway through | Repeats expensive completed steps | Resumes from durable state and reuses finished results |
-| Old worker finishes after takeover | Overwrites newer decisions | Stale execution fence rejects late output |
-| Code upgrades mid-run | Quietly reinterprets earlier work | Completed work keeps its original Plan; incompatible changes fail closed |
+| Primitive | Role |
+| --- | --- |
+| `scope` | Groups steps, holds `on_scope_commit` effects until commit, and optionally enforces a pure `criterion` + bounded `convergence` (`1..=32` attempts). |
+| `call` | Repeatable computation pinned to its exact `PlanId` and occurrence binding. |
+| `effect` | External action with an explicit policy (`onCommit`, `readOnly`, `requiresApproval`). Lost replies become `unknown` and reconcile instead of blindly resending. |
+| `wait` | Durable suspension for an identified signal, timer, or human approval. |
 
 ---
 
 ## Learn at your own pace
 
 - **Level 1 (5 min):** [Docs site](https://telic-seven.vercel.app/docs/quick-start) · [SDKs & LocalApp](docs/sdks.md) · [CLI & manifest reference](docs/cli-and-manifest-reference.md)
-- **Level 2 (30 min):** [Culmination & `telic.yaml`](docs/culmination-and-manifest.md) · [Oracle verification & calibration](docs/oracle-and-calibration.md) · [Official plugins](docs/plugins.md) · [Examples](examples/durable-evaluation-campaign/README.md)
-- **Level 3 (Deep dive):** [Core concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Durable execution](docs/durable-execution.md) · [Live evolution](docs/live-evolution.md) · [Formal verification (Z3)](docs/formal-verification.md) · [Semantic specification](docs/specification.md)
+- **Level 2 (30 min):** [Live evolution](docs/live-evolution.md) · [Durable execution & virtual scale](docs/durable-execution.md) · [Culmination & `telic.yaml`](docs/culmination-and-manifest.md) · [Oracle calibration](docs/oracle-and-calibration.md)
+- **Level 3 (Deep dive):** [Core concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Formal verification (Z3)](docs/formal-verification.md) · [Semantic specification](docs/specification.md)
 
 ## What Telic does not claim
 

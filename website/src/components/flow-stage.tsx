@@ -17,101 +17,111 @@ export const flowTabs: {
   {
     id: 'typescript',
     label: 'TypeScript',
-    file: 'checkout.mjs',
+    file: 'release.mjs',
     origin: 'sdk/typescript · Layer 3',
-    outcome: 'Completed · 1 charge settled (0 duplicates)',
+    outcome: 'Attempt 1 rejected (0 mutations) -> Attempt 2 verified & published',
     code: `import { defineFlow, EffectProfiles, LocalApp } from "telic";
 
-const checkout = defineFlow("checkout")
-  .call("step.quote", "pricing.quote", { kind: "input" }, "quote")
-  .effect("step.charge", "billing.charge", EffectProfiles.onCommit(),
-          { kind: "binding", name: "quote" }, "primary")
-  .finishBinding("quote");
+const release = defineFlow("verified_release")
+  .verifiedScope("scope.verify", {
+    maxAttempts: 3,
+    contextBind: "attempt_ctx",
+    body: (s) => s
+      .call("step.propose", "agent.propose", { kind: "binding", name: "attempt_ctx" }, "proposal")
+      .effect("step.publish", "release.publish", EffectProfiles.onCommit(),
+              { kind: "binding", name: "proposal" }, "primary")
+      .result({ kind: "binding", name: "proposal" }),
+    criterion: (c) => c
+      .call("step.check", "verifier.check", { kind: "input" }, "verdict")
+      .result({ kind: "binding", name: "verdict" }),
+    bind: "verified",
+  })
+  .finishBinding("verified");
 
-const app = new LocalApp()
-  .component("pricing.quote", (order) => ({ ...order, total_cents: 4900 }))
-  .effect("billing.charge", {
-    execute: (quote, ctx) => gateway.charge(quote, ctx.intentId),
-    reconcile: (_quote, ctx) => gateway.lookup(ctx.intentId),
-  });
-
-const result = await app.run(checkout, { item: "pro-plan" });`,
+const result = await app.run(release, {}); // Evolvable PlanId · 0 leaked mutations`,
   },
   {
     id: 'python',
     label: 'Python',
-    file: 'checkout.py',
+    file: 'release.py',
     origin: 'sdk/python · Layer 3',
-    outcome: 'Completed · 1 charge settled (0 duplicates)',
+    outcome: 'Attempt 1 rejected (0 mutations) -> Attempt 2 verified & published',
     code: `from telic import EffectProfiles, LocalApp, define_flow
 
-checkout = (
-    define_flow("checkout")
-    .call("step.quote", "pricing.quote", {"kind": "input"}, "quote")
-    .effect("step.charge", "billing.charge", EffectProfiles.on_commit(),
-            {"kind": "binding", "name": "quote"}, "primary")
-    .finish_binding("quote")
+release = (
+    define_flow("verified_release")
+    .verified_scope(
+        "scope.verify",
+        max_attempts=3,
+        context_bind="attempt_ctx",
+        body=lambda s: (
+            s.call("step.propose", "agent.propose", {"kind": "binding", "name": "attempt_ctx"}, "proposal")
+            .effect("step.publish", "release.publish", EffectProfiles.on_commit(),
+                    {"kind": "binding", "name": "proposal"}, "primary")
+            .result({"kind": "binding", "name": "proposal"})
+        ),
+        criterion=lambda c: c.call("step.check", "verifier.check", {"kind": "input"}, "verdict")
+                             .result({"kind": "binding", "name": "verdict"}),
+        bind="verified",
+    )
+    .finish_binding("verified")
 )
 
-app = LocalApp()
-
-@app.component("pricing.quote")
-def quote(order):
-    return {**order, "total_cents": 4900}
-
-app.effect("billing.charge", execute=charge_card, reconcile=lookup_charge)
-result = app.run(checkout, {"item": "pro-plan"})`,
+result = app.run(release, {})`,
   },
   {
     id: 'rust',
     label: 'Rust',
-    file: 'checkout.rs',
+    file: 'release.rs',
     origin: 'crates/telic-sdk · Layer 3',
-    outcome: 'Completed · 1 charge settled (in-process)',
-    code: `use telic::{LocalApp, SimpleEffectOutcome, SimpleFlow, SimpleReconcileOutcome, effect_on_commit};
+    outcome: 'Attempt 1 rejected (0 mutations) -> Attempt 2 verified & published',
+    code: `use telic::{Expression, LocalApp, SimpleFlow, effect_on_commit};
 
-let mut flow = SimpleFlow::<Order, Quote>::new("checkout");
-let quote = flow.call::<Order, Quote>("step.quote", "pricing.quote", flow.input(), "quote");
-flow.effect::<Quote, Receipt>("step.charge", "billing.charge", effect_on_commit(), quote.expr(), "primary");
-let candidate = flow.finish_binding(&quote);
-
-let app = LocalApp::new()
-    .component::<Order, Quote, _>("pricing.quote", |o| Ok(Quote::new(o.item, 4900)))
-    .effect::<Quote, Receipt, _, _>(
-        "billing.charge",
-        |q, intent| gateway.charge(q, intent),
-        |_q, intent| gateway.lookup(intent),
-    );
-
-let result = app.run(&candidate, &Order::new("pro-plan"), "run:checkout")?;`,
+let mut flow = SimpleFlow::<EmptyInput, Proposal>::new("verified_release");
+let verified = flow.verified_scope::<Proposal, _, _>(
+    "scope.verify", Some(3), Some("attempt_ctx".into()), false,
+    |s| s
+        .call("step.propose", "agent.propose", Expression::Binding { name: "attempt_ctx".into() }, "proposal")
+        .effect("step.publish", "release.publish", effect_on_commit(),
+                Expression::Binding { name: "proposal".into() }, "primary")
+        .result(Expression::Binding { name: "proposal".into() }),
+    |c| c.call("step.check", "verifier.check", Expression::Input, "verdict")
+         .result(Expression::Binding { name: "verdict".into() }),
+    "verified",
+);
+let candidate = flow.finish_binding(&verified);
+let result = app.run(&candidate, &EmptyInput {}, "run:verified-release")?;`,
   },
   {
     id: 'go',
     label: 'Go',
-    file: 'checkout.go',
+    file: 'release.go',
     origin: 'sdk/go · Layer 3',
-    outcome: 'Completed · 1 charge settled (0 duplicates)',
-    code: `flow, _ := telic.NewSimpleFlow[Order, Quote]("checkout")
-quote := telic.SimpleCall[Order, Quote, Order, Quote](
-    flow, "step.quote", "pricing.quote", flow.InputExpr(), "quote",
+    outcome: 'Attempt 1 rejected (0 mutations) -> Attempt 2 verified & published',
+    code: `flow, _ := telic.NewSimpleFlow[map[string]string, Proposal]("verified_release")
+verified := telic.SimpleVerifiedScope[map[string]string, Proposal, Proposal](
+    flow, "scope.verify", 3, "attempt_ctx", false,
+    func(s *telic.SimpleRegionBuilder) telic.Region {
+        return s.
+            Call("step.propose", "agent.propose", telic.BindingExpr("attempt_ctx"), "proposal").
+            Effect("step.publish", "release.publish", telic.EffectProfileOnCommit(),
+                   telic.BindingExpr("proposal"), "primary").
+            Result(telic.BindingExpr("proposal"))
+    },
+    func(c *telic.SimpleRegionBuilder) telic.Region {
+        return c.Call("step.check", "verifier.check", telic.InputExpr(), "verdict").
+            Result(telic.BindingExpr("verdict"))
+    },
+    "verified",
 )
-telic.SimpleEffect[Order, Quote, Quote, Receipt](
-    flow, "step.charge", "billing.charge", telic.EffectProfileOnCommit(), quote.Expr(), "primary",
-)
-candidate := flow.FinishBinding(quote)
-
-app := telic.NewLocalApp(telic.DiscoverCliEngine(""))
-telic.RegisterLocalComponent(app, "pricing.quote", quoteHandler)
-telic.RegisterLocalEffect(app, "billing.charge", chargeHandler, reconcileHandler)
-
-result, err := telic.RunLocal(app, candidate, Order{Item: "pro-plan"}, "run:checkout")`,
+result, err := telic.RunLocal(app, flow.FinishBinding(verified), map[string]string{}, "run:release")`,
   },
   {
     id: 'yaml',
     label: 'telic.yaml',
     file: 'telic.yaml',
     origin: 'telic apply · sugared manifest',
-    outcome: 'Verified in 2 attempts · 0 failed mutations released',
+    outcome: 'Calibrated oracle · Converged in 2 attempts · 0 leaked mutations',
     code: `manifest_version: "telic.manifest/1"
 name: demo.convergence
 flow:
@@ -140,7 +150,7 @@ flow:
 ];
 
 const VERB =
-  /(\.(?:call|effect|component|finishBinding|finish_binding|run|SimpleCall|SimpleEffect|FinishBinding|RunLocal|RegisterLocalComponent|RegisterLocalEffect)(?=\())/;
+  /(\.(?:verifiedScope|verified_scope|call|effect|result|finishBinding|finish_binding|run|SimpleVerifiedScope|Call|Effect|Result|FinishBinding|RunLocal)(?=\())/;
 
 function CodeLine({ line }: { line: string }) {
   if (line === '') return <div className="h-[1lh]" />;
@@ -167,7 +177,7 @@ export function FlowFrame({ index, animate }: { index: number; animate: boolean 
 
   return (
     <WindowShell title={active.file} detail={` — ${active.origin}`}>
-      <div className="overflow-x-auto px-4 py-4 text-left font-mono text-[12px] leading-[21px] text-text-sub-600 sm:px-6 sm:py-6 sm:text-[12.5px] sm:leading-[22px] lg:h-[404px]">
+      <div className="overflow-x-auto px-4 py-4 text-left font-mono text-[12px] leading-[21px] text-text-sub-600 sm:px-6 sm:py-6 sm:text-[12.5px] sm:leading-[22px] lg:h-[420px]">
         <motion.div
           key={active.id}
           initial={animate ? { opacity: 0, y: 6 } : false}
@@ -185,7 +195,7 @@ export function FlowFrame({ index, animate }: { index: number; animate: boolean 
       <dl className="grid grid-cols-1 border-t-[0.5px] border-stroke-soft-200 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="min-w-0 px-4 py-3 text-left sm:px-6 sm:py-4">
           <dt className="text-paragraph-xs text-text-soft-500 sm:text-paragraph-13">
-            Execution outcome
+            Verified execution
           </dt>
           <dd className="no-scrollbar mt-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-text-strong-950 sm:text-[12.5px]">
             {active.outcome}

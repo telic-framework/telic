@@ -56,10 +56,10 @@ If you want to run a real workflow locally in 15 lines without writing manual JS
 
 | Language | Layer 3 authoring & local runner symbols |
 | --- | --- |
-| **TypeScript** (`sdk/typescript`) | `defineFlow`, `SimpleFlow`, `EffectProfiles`, `discoverCliEngine`, `LocalApp` (`.component`, `.effect`, `.run`, `.runDurable`) |
-| **Python** (`sdk/python`) | `define_flow`, `SimpleFlow`, `EffectProfiles`, `discover_cli_engine`, `LocalApp` (`@app.component`, `.effect`, `.run`, `.run_durable`) |
-| **Rust** (`crates/telic-sdk`) | `SimpleFlow`, `LocalApp` (`.component`, `.effect`, `.run`, `.serve_stdio`), `SimpleEffectOutcome`, `SimpleReconcileOutcome`, `effect_read_only`, `effect_on_commit`, `effect_on_commit_irreversible`, `effect_requires_approval` |
-| **Go** (`sdk/go`) | `NewSimpleFlow`, `SimpleCall`, `SimpleEffect`, `EffectProfileReadOnly`, `EffectProfileOnCommit`, `EffectProfileOnCommitIrreversible`, `EffectProfileRequiresApproval`, `DiscoverCliEngine`, `PluginServer`, `LocalPluginTarget`, `MaybeServeLocalBridge`, `LocalApp`, `RunLocal` |
+| **TypeScript** (`sdk/typescript`) | `defineFlow`, `SimpleFlow` (`.verifiedScope`), `SimpleRegionBuilder`, `EffectProfiles`, `discoverCliEngine`, `LocalApp` (`.component`, `.effect`, `.run`, `.runDurable`) |
+| **Python** (`sdk/python`) | `define_flow`, `SimpleFlow` (`.verified_scope`), `SimpleRegionBuilder`, `EffectProfiles`, `discover_cli_engine`, `LocalApp` (`@app.component`, `.effect`, `.run`, `.run_durable`) |
+| **Rust** (`crates/telic-sdk`) | `SimpleFlow` (`.verified_scope`), `SimpleRegionBuilder`, `LocalApp` (`.component`, `.effect`, `.run`, `.serve_stdio`), `SimpleEffectOutcome`, `SimpleReconcileOutcome`, `effect_read_only`, `effect_on_commit`, `effect_on_commit_irreversible`, `effect_requires_approval` |
+| **Go** (`sdk/go`) | `NewSimpleFlow`, `SimpleCall`, `SimpleEffect`, `SimpleVerifiedScope`, `SimpleRegionBuilder`, `EffectProfileReadOnly`, `EffectProfileOnCommit`, `EffectProfileOnCommitIrreversible`, `EffectProfileRequiresApproval`, `DiscoverCliEngine`, `PluginServer`, `LocalPluginTarget`, `MaybeServeLocalBridge`, `LocalApp`, `RunLocal` |
 
 ## 2. Authoring and sealing one Flow in all four languages (Layer 1)
 

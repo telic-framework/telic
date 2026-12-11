@@ -11,8 +11,8 @@ import { SitePill } from './site-chrome';
 const STAGE_LABELS = flowTabs.map((tab) => tab.label);
 
 /**
- * First screen: plain-language headline + primary CTAs + interactive 5-tab
- * runnable code stage (TypeScript, Python, Rust, Go, and sugared telic.yaml).
+ * First screen: Evolvable × Bounded-Scale × Goal-Convergent headline + CTAs +
+ * 5-tab runnable goal-convergent code stage (TypeScript, Python, Rust, Go, telic.yaml).
  */
 export function Hero() {
   const [railSlot, setRailSlot] = useState<HTMLDivElement | null>(null);
@@ -22,7 +22,7 @@ export function Hero() {
     <section className="mx-auto w-full max-w-[1440px]">
       <div
         className={cn(
-          'mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-y-5 pb-[46px] pt-[72px] sm:pt-[106px] lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-x-12 lg:gap-y-8',
+          'mx-auto grid max-w-[1280px] grid-cols-1 items-start gap-y-5 pb-[46px] pt-[72px] sm:pt-[106px] lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-12 lg:gap-y-8',
           PAGE_INSET_X_CLASS
         )}
       >
@@ -37,22 +37,22 @@ export function Hero() {
           <h1
             className={cn(
               DISPLAY_HEADING_CLASS,
-              'max-w-[700px] text-balance text-marketing-display-section max-sm:text-[42px] max-sm:leading-[1.1] max-sm:tracking-[0px]'
+              'max-w-[720px] text-balance text-marketing-display-section max-sm:text-[42px] max-sm:leading-[1.1] max-sm:tracking-[0px]'
             )}
           >
-            Durable workflows that never blindly retry the real world.
+            Long-running computation that evolves, scales, and verifies itself.
           </h1>
         </div>
         <p
           className={cn(
-            'max-w-[350px] text-paragraph-sm text-text-soft-400 lg:col-start-2 lg:row-start-1 lg:self-end lg:pb-1 lg:text-end',
+            'max-w-[360px] text-paragraph-sm text-text-soft-400 lg:col-start-2 lg:row-start-1 lg:self-end lg:pb-1 lg:text-end',
             riseClass,
             '[animation-delay:80ms]'
           )}
         >
-          When a worker crashes, a payment times out, or an AI agent proposes a change, ordinary
-          retries guess and break things. Telic keeps completed work, reconciles lost responses
-          instead of resending them, and gates side effects on independent verification.
+          Telic separates program meaning from concrete execution so live systems can upgrade
+          without rewriting history, scale to 100k+ virtual workloads with bounded memory, and
+          release changes only after independent verification converges.
         </p>
         <div
           className={cn(
@@ -62,8 +62,8 @@ export function Hero() {
           )}
         >
           <SitePill href="/docs/quick-start">Quick start</SitePill>
-          <SitePill href="#see-in-60s" variant="soft">
-            See 60s demo
+          <SitePill href="#three-pillars" variant="soft">
+            See the 3 demos
           </SitePill>
           <div
             ref={setRailSlot}
@@ -84,10 +84,11 @@ export function Hero() {
           {(index, reduceMotion) => (
             <div className="rounded-28 bg-text-strong-950/[0.04] p-2 sm:p-8 lg:px-24 lg:py-16">
               <p className="px-2 pb-3 pt-2 text-paragraph-sm text-text-soft-500 sm:px-0 sm:pb-6 sm:pt-0">
-                Write normal functions in {flowTabs[index]?.label} — no boilerplate schemas or custom
-                wire adapters required. Every language compiles to the same frozen{' '}
+                One verifiable, evolvable Flow in {flowTabs[index]?.label}. Every language compiles
+                to the same content-addressed{' '}
                 <code className="font-mono text-[0.92em] text-text-strong-950">telic.ir/1</code>{' '}
-                Plan and runs on the Rust kernel.
+                Plan — ready for live upgrades, bounded virtual scheduling, and independent
+                verification.
               </p>
               <FlowFrame index={index} animate={!reduceMotion} />
             </div>

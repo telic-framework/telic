@@ -1,89 +1,81 @@
 ---
 title: Overview
-description: Plain-language guide to what Telic solves, its four primitives, the 3-level learning path, and honest project boundaries.
+description: How Telic makes long-running computation evolvable, bounded-scale, and goal-convergent on top of a formally verified Rust kernel.
 ---
 
-Telic helps long-running workflows and AI agents interact with the real world
-without guessing on failure: it keeps completed work across crashes, turns lost
-external responses into `unknown -> reconcile` instead of duplicate side
-effects, and gates real-world mutations behind independent verification.
+Telic is an **evolvable, bounded-scale, goal-convergent execution runtime** for
+long-running systems and autonomous agents.
 
 <Callout title="Pre-1.0 developer preview" type="info">
-  Single-domain durable execution, honest effects, bounded virtual work, live
-  evolution, and four strongly typed SDKs are implemented in source, with no
-  public release tag or package registry publication yet. Build from a source
-  checkout — see the [conformance status ladder](/docs/conformance#status-ladder)
-  and [roadmap](/docs/roadmap) for exact validation gates.
+  Single-domain durable execution, live evolution, bounded virtual scale, goal
+  convergence, Z3 proofs, and four strongly typed SDKs are implemented in
+  source, with no public release tag or package registry publication yet. Build
+  from a checkout — see the [conformance status ladder](/docs/conformance#status-ladder)
+  and [roadmap](/docs/roadmap) for exact gates.
 </Callout>
 
-## Why Telic exists
+## Three system-level pillars
 
-Ordinary retry loops break down whenever a program touches external systems or
-runs longer than one process:
+Ordinary workflow engines stop at durable retries. Telic addresses the harder
+problems that show up once systems run for hours or weeks, serve huge backlogs,
+and keep changing while work is in flight:
 
-| What goes wrong | Naive retry loop | Telic |
+| Pillar | What breaks in ordinary systems | How Telic solves it |
 | --- | --- | --- |
-| Payment or API call times out after sending | Retries and charges or sends twice | Marks `unknown` and reconciles the original `intent_id` |
-| AI agent proposes a broken patch | Executes or pushes anyway | Aborts scope with 0 released mutations and retries with counterexamples |
-| Worker crashes halfway through a long job | Repeats expensive completed steps | Resumes from durable state and reuses finished results |
-| Old worker finishes after a takeover | Overwrites newer decisions | Stale execution fence rejects late output |
-| Code changes mid-run | Quietly reinterprets earlier work | Completed work keeps its original Plan; incompatible changes fail closed |
+| **1. Live Evolution** | Host-language replay ties history to live code, forcing fragile `if version >= 2` branches or restarting finished work. | Content-addressed `PlanId` + `latest_compatible` relinking advances future work automatically, keeps finished history permanently pinned, and blocks widening/unsafe updates before takeover. |
+| **2. Bounded Scale** | Large fan-outs blow up memory, scan parked waits, starve low-priority jobs, and grow history unboundedly. | Opaque-cursor virtual regions keep backlogs cold behind a bounded materialized frontier, dispatch with weighted-deficit fairness + aging, and compact finished history into Merkle-verified cold archives over one O(log N) `StateRoot` CAS head. |
+| **3. Goal Convergence** | Agents and pipelines execute steps blindly or grade their own output, leaking partial mutations on failure. | Criterion-guarded `scope` enforces a pure, independent, mutant-calibrated `criterion` (`1..=32` attempts); failed attempts abort with **0 released mutations** and pass counterexamples forward. |
 
-## Four primitives to learn
+## The soundness bedrock underneath
 
-```text
-Flow -> Run -> Result
+Live evolution, bounded scale, and multi-attempt convergence remain trustworthy
+because the kernel enforces strict failure laws underneath:
 
-Inside a Flow:  call | effect | wait | scope
-```
-
-| Primitive | Everyday example | Failure behavior |
-| --- | --- | --- |
-| `call` | Quote a price, call an LLM, transform data | Repeatable computation; safe to run again if its reply is lost before checkpoint. |
-| `effect` | Charge a card, deploy code, send a message | External action with an explicit policy (`EffectProfiles.onCommit()`, `readOnly()`, `requiresApproval()`). Lost replies become `unknown` and reconcile instead of resending. |
-| `wait` | Human approval, webhook, logical timer | Durable suspension until an identified activation arrives. |
-| `scope` | Verify an AI patch before pushing | Groups steps, holds `on_scope_commit` effects until commit, and optionally requires a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
+- **Honest external effects (`unknown -> reconcile`)** — a lost reply after
+  dispatch never turns into a blind duplicate action.
+- **Stale-worker execution fences** — logical-clock leases and explicit takeover
+  reject late output from superseded workers.
+- **Deterministic replay & Z3 proofs** — retained commands and artifacts rebuild
+  the exact same digest, backed by 13 machine-checked Z3 SMT safety obligations.
 
 ## Learn at your own pace (3 levels)
 
-You do not need to learn formal semantics or write custom plugins to get started:
-
-| Level | Time | Goal | Start here |
+| Level | Time | Focus | Start here |
 | --- | --- | --- | --- |
-| **Level 1** | 5 min | Run `telic demo`, scaffold a starter with `telic init`, and run inline handlers with `LocalApp` in TypeScript, Python, Rust, or Go. | [Quick start](/docs/quick-start) |
-| **Level 2** | 30 min | Add honest effect reconciliation, durable waits, and oracle-gated verification scopes in concise `telic.yaml`. | [Culmination and telic.yaml](/docs/culmination-and-manifest) · [SDKs](/docs/sdks) |
-| **Level 3** | Deep dive | Inspect authenticated `StateRoot` CAS, live `latest_compatible` upgrades, million-item virtual scheduling, and 13 Z3 SMT safety theorems. | [Core concepts](/docs/concepts) · [Architecture](/docs/architecture) · [Specification](/docs/specification) |
+| **Level 1** | 5 min | Run `telic demo` (`evolution`, `scale`, `convergence`), scaffold with `telic init`, and run `verifiedScope` + `LocalApp` in 4 languages. | [Quick start](/docs/quick-start) |
+| **Level 2** | 30 min | Adopt live `latest_compatible` upgrades, bounded virtual frontiers, mutant-calibrated `telic.yaml`, and `telic inspect`. | [Live evolution](/docs/live-evolution) · [Culmination & telic.yaml](/docs/culmination-and-manifest) |
+| **Level 3** | Deep dive | Audit `StateRoot` CAS, execution fencing, 13 Z3 SMT safety theorems, and the RFC-2119 specification. | [Core concepts](/docs/concepts) · [Architecture](/docs/architecture) · [Specification](/docs/specification) |
 
 ## Start exploring
 
 <Cards>
   <Card
     title="Quick start (5 min)"
-    description="Run telic demo, scaffold with telic init, and execute inline handlers in 4 languages."
+    description="Run evolution, scale, and convergence demos, scaffold a starter, and run verifiedScope in 4 languages."
     href="/docs/quick-start"
   />
   <Card
-    title="SDKs & LocalApp"
-    description="Use Layer 3 LocalApp & defineFlow for zero boilerplate, or Layer 1/2 for strict schemas and durable controls."
-    href="/docs/sdks"
+    title="Live evolution & safe upgrades"
+    description="Relink compatible subflows automatically, pin completed history, and block widening changes."
+    href="/docs/live-evolution"
   />
   <Card
-    title="Culmination & telic.yaml"
-    description="Write concise sugared manifests and gate mutating effects behind independent verification criteria."
-    href="/docs/culmination-and-manifest"
-  />
-  <Card
-    title="CLI & manifest reference"
-    description="Look up telic demo, init, apply, inspect, and exact telic.manifest/1 sugar and schema rules."
-    href="/docs/cli-and-manifest-reference"
-  />
-  <Card
-    title="Durable execution & recovery"
-    description="See how StateRoot CAS, issued Clock claims, takeover fences, waits, and outbox policies compose."
+    title="Durable execution & bounded scale"
+    description="StateRoot CAS, logical-clock claims, bounded virtual frontiers, weighted fairness, and cold archives."
     href="/docs/durable-execution"
   />
   <Card
-    title="Formal verification"
+    title="Culmination & telic.yaml"
+    description="Write concise sugared manifests and gate mutating effects behind independent, calibrated criteria."
+    href="/docs/culmination-and-manifest"
+  />
+  <Card
+    title="SDKs & LocalApp"
+    description="Use Layer 3 defineFlow, verifiedScope & LocalApp for zero boilerplate, or Layer 1/2 for strict schemas."
+    href="/docs/sdks"
+  />
+  <Card
+    title="Formal verification (Z3)"
     description="Inspect the 13 Z3 SMT-LIB2 safety obligations and executable bisimulation refinement."
     href="/docs/formal-verification"
   />
