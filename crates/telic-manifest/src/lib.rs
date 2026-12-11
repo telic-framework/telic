@@ -15,6 +15,7 @@ mod model;
 mod providers;
 mod runner;
 mod subprocess;
+mod sugar;
 mod worktree_agent;
 mod yaml;
 
@@ -29,6 +30,7 @@ pub use model::{
 pub use providers::{CodingAgentPlugin, DispatchLedger, SelfHostingPlugin, build_builtin_router};
 pub use runner::{apply_manifest, apply_manifest_with_ledger};
 pub use subprocess::SubprocessPluginHost;
+pub use sugar::desugar_manifest_value;
 pub use worktree_agent::{
     WORKTREE_AGENT_IMPLEMENTATION_ID, WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin,
 };

@@ -21,6 +21,7 @@ use crate::model::{
     ManifestOperation, ManifestProvider, ManifestRegion, ManifestScopeCriterion, ManifestStep,
     PACKAGE_VERSION, PackageManifest, SubprocessProviderSpec,
 };
+use crate::sugar::desugar_manifest_value;
 use crate::yaml::parse_document_file;
 
 const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -33,7 +34,8 @@ const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema"
 /// import, inline criterion, or `independent_binding` constraint fails.
 pub fn compile_manifest(path: &Path, package_dirs: &[PathBuf]) -> ManifestResult<CompiledManifest> {
     let raw_value = parse_document_file(path)?;
-    let manifest: Manifest = serde_json::from_value(raw_value)
+    let desugared = desugar_manifest_value(raw_value)?;
+    let manifest: Manifest = serde_json::from_value(desugared)
         .map_err(|err| ManifestError::Validation(format!("invalid manifest structure: {err}")))?;
     compile_manifest_value(manifest, path.parent(), package_dirs)
 }

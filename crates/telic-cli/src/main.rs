@@ -46,6 +46,8 @@ use telic_runtime::{
 };
 use telic_store_sqlite::SqliteStore;
 
+mod ux;
+
 const ENGINE_RPC_READ_POLL_MILLIS: u16 = 25;
 const ENGINE_RPC_READ_CHUNK_BYTES: usize = 64 * 1024;
 #[cfg(unix)]
@@ -122,6 +124,13 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
+        None | Some("-h" | "--help" | "help") => {
+            ux::print_help();
+            Ok(())
+        }
+        Some("demo") => ux::run_demo(&arguments[1..]),
+        Some("init") => ux::run_init(&arguments[1..]),
+        Some("inspect") => ux::run_inspect(&arguments[1..]),
         Some("rpc") => rpc(),
         Some("seal") => {
             let candidate: PlanCandidate = read_path(argument_value(&arguments, "--input")?)?;
