@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CommandBlock, OutputWindow } from '@/components/flow-stage';
 import { Hero } from '@/components/hero';
@@ -11,78 +12,99 @@ import {
 } from '@/offloop/site-tokens';
 import { Reveal } from '@/offloop/site-ui';
 
-const statusFacts = [
-  { label: 'Release tag', value: 'None' },
-  { label: 'Published package', value: 'None' },
-  { label: 'Deployment', value: 'None' },
-  { label: 'Final full validation', value: 'Pending' },
-];
-
 const operations = [
   {
     name: 'call',
-    use: 'Repeatable computation. If its response is lost before the result is recorded, it may run again.',
-  },
-  {
-    name: 'wait',
-    use: 'Suspend for a signal, a timer or typed external input, and resume when it arrives.',
+    example: 'Quote a price, call an LLM, transform data',
+    use: 'Repeatable work. If a response is lost before checkpointing, Telic can safely run it again.',
   },
   {
     name: 'effect',
-    use: 'An identified observation or change in the outside world, with an explicit policy for ambiguity.',
+    example: 'Charge a card, deploy code, send an email',
+    use: 'An external action with an explicit policy. A lost response becomes unknown and is reconciled — never blindly resent.',
+  },
+  {
+    name: 'wait',
+    example: 'Wait for human approval, webhook, or timer',
+    use: 'Suspend durably without holding a worker process, then resume cleanly when the signal arrives.',
   },
   {
     name: 'scope',
-    use: 'Group decisions, control when effects are released, and optionally gate the commit on a check.',
+    example: 'Verify an AI patch before pushing to main',
+    use: 'Group steps, hold mutating effects until commit, and optionally gate commit on an independent check with bounded retries.',
+  },
+];
+
+const learningLadder = [
+  {
+    level: 'Level 1 · 5 minutes',
+    title: 'Run your first honest workflow',
+    body: 'Try `telic demo`, scaffold a starter with `telic init`, and run inline handlers in TypeScript, Python, Rust, or Go using LocalApp — zero boilerplate schemas or custom plugins.',
+    href: '/docs/quick-start',
+    cta: 'Start in 5 minutes',
+  },
+  {
+    level: 'Level 2 · 30 minutes',
+    title: 'Add reconciliation & verification gates',
+    body: 'Learn how `unknown -> reconcile` prevents duplicate side effects, how `wait` handles human approvals, and how `scope + criterion` keeps AI agents from shipping broken changes.',
+    href: '/docs/culmination-and-manifest',
+    cta: 'Explore guides',
+  },
+  {
+    level: 'Level 3 · Deep dive',
+    title: 'Inspect the kernel, evolution & proofs',
+    body: 'Dive into authenticated StateRoot CAS, live `latest_compatible` upgrades, bounded million-item virtual scheduling, and 13 machine-checked Z3 SMT safety theorems.',
+    href: '/docs/specification',
+    cta: 'Read architecture & spec',
   },
 ];
 
 const capabilities = [
   {
     title: 'Honest effects',
-    body: 'When a response is lost after dispatch, the effect becomes unknown. Telic asks what happened to the original action instead of sending a second payment, message or deployment.',
-    code: 'world outcome: unknown',
+    body: 'When a response is lost after dispatch, the effect becomes unknown. Telic checks what happened to the original action instead of sending a second payment, message, or deployment.',
+    code: 'unknown -> reconcile',
     href: '/docs/examples/hello-world',
     span: 'md:col-span-3',
   },
   {
-    title: 'Stale-worker fences',
-    body: 'Every attempt carries an execution fence. After another worker takes over, late output from the old one is rejected instead of committed.',
-    code: 'takeover',
-    href: '/docs/architecture',
+    title: 'Verified culmination',
+    body: 'A scope can require an independent check and up to 32 attempts. Mutating actions are released only after a verified witness passes — failed attempts release zero mutations.',
+    code: 'criterion · convergence',
+    href: '/docs/culmination-and-manifest',
     span: 'md:col-span-3',
   },
   {
-    title: 'Deterministic replay',
-    body: 'The retained commands, receipts and Events rebuild the same Run state and the same digest. If required data is gone, Telic says so instead of regenerating it.',
-    code: 'projection_digest',
-    href: '/docs/specification',
+    title: 'Stale-worker fences',
+    body: 'Every attempt carries an execution fence. After another worker takes over an expired run, late output from the old worker is rejected instead of overwriting state.',
+    code: 'execution_fence',
+    href: '/docs/durable-execution',
     span: 'md:col-span-2',
   },
   {
-    title: 'Live evolution',
-    body: 'A compatible update reaches work that has not started. Finished work keeps the Plan that produced it, and an update that needs new authority is blocked.',
+    title: 'Live upgrades',
+    body: 'Compatible updates apply to new work while finished work keeps its original Plan. An update that widens required permissions or effects is blocked before taking over.',
     code: 'latest_compatible',
-    href: '/docs/examples/durable-evaluation-campaign',
+    href: '/docs/live-evolution',
     span: 'md:col-span-2',
   },
   {
-    title: 'Verified culmination',
-    body: 'A scope can declare a pure criterion and up to 32 attempts. Its changes to the world are released only after an independent check is satisfied.',
-    code: 'criterion · convergence',
-    href: '/docs/culmination-and-manifest',
+    title: 'Deterministic replay',
+    body: 'Retained commands, receipts, and events rebuild the exact same Run state and digest. If required artifacts were removed, Telic reports that honestly instead of regenerating them.',
+    code: 'projection_digest',
+    href: '/docs/concepts',
     span: 'md:col-span-2',
   },
   {
-    title: 'One manifest',
-    body: 'Flows, contracts, package imports and provider bindings live in one telic.yaml. The engine compiles it to the same frozen Plan format the SDKs produce.',
-    code: 'telic apply telic.yaml',
-    href: '/docs/culmination-and-manifest',
+    title: 'Zero-boilerplate local DX',
+    body: 'Start with `defineFlow` and `LocalApp` in TypeScript, Python, Rust, or Go — or concise sugared `telic.yaml`. Drop down to explicit Layer 1/2 contracts only when you need them.',
+    code: 'LocalApp · telic init',
+    href: '/docs/sdks',
     span: 'md:col-span-3',
   },
   {
     title: 'Replaceable plugins',
-    body: 'Plans name abstract operations, never a vendor. Stores, timers, HTTP signals, process execution, object storage and telemetry sit behind plugins you can swap.',
+    body: 'Plans name abstract operations, never a vendor. SQLite, directory stores, timers, HTTP signals, object storage, and OpenTelemetry sit behind swappable plugins.',
     code: 'telic.plugin/1',
     href: '/docs/plugins',
     span: 'md:col-span-3',
@@ -90,60 +112,60 @@ const capabilities = [
 ];
 
 const failures = [
-  ['A command is delivered twice', 'The same command returns its original receipt.'],
-  ['A worker finishes after losing ownership', 'Its output is fenced and rejected.'],
-  ['A signal or timer is redelivered', 'The original activation is kept; a conflicting reuse fails.'],
-  ['A scope aborts before its effects are released', 'Its unreleased changes are cancelled.'],
-  ['Dispatch starts but the response is lost', 'The effect becomes unknown and is reconciled, not resent.'],
-  ['Data needed for replay was removed', 'Replay availability is downgraded; nothing is silently regenerated.'],
+  ['Payment times out after sending', 'Marked unknown and reconciled by original intent_id — never charged twice.'],
+  ['AI agent proposes a broken fix', 'Scope aborts with 0 released mutations and feeds counterexamples to the next attempt.'],
+  ['Worker crashes halfway through', 'Restart resumes from durable state without repeating completed steps.'],
+  ['Old worker finishes after takeover', 'Its execution fence is stale, so its late output is rejected before commit.'],
+  ['Signal or timer arrives twice', 'Delivery carries a stable activation ID; duplicates are idempotent.'],
+  ['Code upgrades mid-run', 'Completed work keeps its original Plan; incompatible changes fail closed.'],
 ];
 
 const verificationFacts = [
   {
     value: '13/13',
     label: 'Z3 SMT-LIB2 obligations',
-    detail: '7 inductive effect & culmination theorems (unsat) plus 1 negative self-calibration check (sat).',
+    detail: 'Inductive effect & culmination theorems (unsat) plus a negative self-calibration check (sat).',
     href: '/docs/formal-verification',
   },
   {
-    value: '341',
-    label: 'Exact-reject version domains',
-    detail: 'Every wire, persistence, binding, receipt and projection identity closed in versioning/version-domains.json.',
-    href: '/docs/version-contracts',
-  },
-  {
     value: '4',
-    label: 'Official SDK languages',
-    detail: 'Rust, TypeScript, Python and Go seal identical telic.ir/1 Plans over telic.engine/1.',
+    label: 'Strongly typed SDKs',
+    detail: 'TypeScript, Python, Rust, and Go with zero weak public types and identical PlanId sealing.',
     href: '/docs/sdks',
   },
   {
     value: '1..=32',
     label: 'Bounded convergence',
-    detail: 'Criterion-guarded scopes abort with zero obligations and require a Satisfied CulminationWitness to commit.',
+    detail: 'Criterion-guarded scopes abort with zero obligations and require a Satisfied witness to commit.',
     href: '/docs/culmination-and-manifest',
+  },
+  {
+    value: '341',
+    label: 'Closed version domains',
+    detail: 'Every wire, persistence, binding, and receipt identity tracked in versioning/version-domains.json.',
+    href: '/docs/version-contracts',
   },
 ];
 
 const docPillarCards = [
   {
     title: 'Documentation',
-    eyebrow: 'Start · Concepts · Durable · Evolution · Operations',
-    body: 'Learn the mental model, trace StateRoot CAS recovery and live evolution, configure four-language SDKs, run five end-to-end examples, and diagnose EngineFailure codes.',
+    eyebrow: 'Start · Concepts · Durable · Evolution · SDKs',
+    body: 'Follow the 5-minute quick start, learn the 4 primitives, run LocalApp in 4 languages, and inspect persisted runs with `telic inspect`.',
     href: '/docs',
     cta: 'Open documentation',
   },
   {
     title: 'Verification & Plugins',
-    eyebrow: 'Culmination · Oracle · Z3 SMT · Self-hosting · Plugins',
-    body: 'Declare verified scopes in telic.yaml, enforce pre-run calibration mutants and min_reach coverage, inspect Z3 proofs, and build external telic.plugin/1 subprocesses.',
+    eyebrow: 'Culmination · Oracle · Z3 SMT · Plugins',
+    body: 'Declare verified scopes in concise `telic.yaml`, calibrate oracles against mutants, inspect Z3 proofs, and bind external plugins.',
     href: '/docs/culmination-and-manifest',
     cta: 'Explore verification',
   },
   {
     title: 'Specification & Reference',
-    eyebrow: 'Spec · CLI · Manifest · Versions · Conformance · ADRs',
-    body: 'Read the normative RFC-2119 specification, look up exact CLI commands and telic.engine/1 bounds, inspect version contracts, and review profile conformance.',
+    eyebrow: 'Spec · CLI · Manifest · Conformance · ADRs',
+    body: 'Read the normative RFC-2119 specification, CLI & manifest reference, exact version contracts, and profile conformance ladder.',
     href: '/docs/specification',
     cta: 'Read specification',
   },
@@ -151,28 +173,28 @@ const docPillarCards = [
 
 const tryIt = [
   {
-    title: 'Recover and upgrade a long run',
+    title: 'Lose a response, charge once',
     detail:
-      'Twelve evaluations, a worker that stops after three, a scoring update and an unsafe update. No account, model or network needed.',
+      'Simulates a dropped payment gateway response right after dispatch and reconciles the original intent without double-charging.',
+    command: './target/debug/telic demo',
+    href: '/docs/quick-start',
+    cta: 'Quick start',
+  },
+  {
+    title: 'Scaffold and run a verified flow',
+    detail:
+      'Creates a concise sugared telic.yaml gated by an independent oracle criterion and runs it immediately.',
+    command: './target/debug/telic init my-flow && ./target/debug/telic apply my-flow/telic.yaml',
+    href: '/docs/culmination-and-manifest',
+    cta: 'Manifest & culmination',
+  },
+  {
+    title: 'Crash recovery & live upgrade tour',
+    detail:
+      'Evaluates 12 tickets, kills the worker after 3, ships a compatible policy upgrade, and blocks an incompatible one.',
     command: 'cargo run -p telic-example-durable-evaluation-campaign -- demo',
     href: '/docs/examples/durable-evaluation-campaign',
     cta: 'Evaluation campaign',
-  },
-  {
-    title: 'Lose a response on purpose',
-    detail:
-      'The provider applies an action but its answer never arrives. The example reconciles the original intent rather than repeating it.',
-    command: 'cargo run -p telic-example-hello-world -- Ada --unknown-once',
-    href: '/docs/examples/hello-world',
-    cta: 'Hello World',
-  },
-  {
-    title: 'Gate a change on a check',
-    detail:
-      'A manifest whose scope publishes only after an independent oracle is satisfied, with a bounded number of attempts.',
-    command: './target/debug/telic apply examples/oracle-verification/telic.yaml',
-    href: '/docs/culmination-and-manifest',
-    cta: 'Culmination and telic.yaml',
   },
 ];
 
@@ -180,7 +202,6 @@ const container = cn('mx-auto w-full max-w-[1280px]', PAGE_INSET_X_CLASS);
 const section = cn(container, 'py-16 sm:py-24 lg:py-32');
 const fillCard = 'rounded-card bg-text-strong-950/[0.035]';
 
-/** Section copy in the hero's own shape: display title left, supporting line on its last line, right. */
 function SectionCopy({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <Reveal className="grid grid-cols-1 items-end gap-x-12 lg:grid-cols-[minmax(0,1fr)_365px]">
@@ -206,44 +227,11 @@ export default function HomePage() {
       <main className="flex-1">
         <Hero />
 
-        {/* Status band */}
-        <section className={cn(container, 'pb-8 sm:pb-12')} aria-labelledby="status-title">
-          <Reveal className={cn(fillCard, 'p-7 sm:p-10')}>
-            <div className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-              <div>
-                <h2 id="status-title" className={DISPLAY_CARD_TITLE_CLASS}>
-                  Status: an unreleased source candidate.
-                </h2>
-                <p className="mt-4 max-w-[520px] text-paragraph-sm text-text-soft-500">
-                  Everything on this page describes code in the repository today. It is
-                  source-implemented and has passed focused test gates, but the tree is still under
-                  review and its final full validation has not run. Nothing has been tagged,
-                  published to a registry or deployed, so the only way to use Telic is to build it
-                  from a checkout.
-                </p>
-                <RollLink
-                  href="/docs/conformance#status-ladder"
-                  label="Read the status ladder"
-                  className="mt-5 text-text-strong-950"
-                />
-              </div>
-              <dl className="grid grid-cols-2 gap-x-8 self-end">
-                {statusFacts.map((fact) => (
-                  <div key={fact.label} className="border-t border-text-strong-950/10 py-4">
-                    <dt className="text-paragraph-13 text-text-soft-500">{fact.label}</dt>
-                    <dd className="mt-1 text-label-md text-text-strong-950">{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </Reveal>
-        </section>
-
-        {/* Scenario */}
-        <section className={section}>
-          <SectionCopy title="An hours-long evaluation loses its worker halfway.">
-            Then the team ships a better scoring policy, and after that a change that is not
-            compatible with the work in flight.
+        {/* See it in 60 seconds */}
+        <section id="see-in-60s" className={section}>
+          <SectionCopy title="See it in 60 seconds: a dropped response that does not double-charge.">
+            One command, no accounts or containers. Telic drops a payment response on purpose and
+            reconciles the original intent instead of retrying blindly.
           </SectionCopy>
 
           <div className="mt-10 grid grid-cols-1 gap-x-12 gap-y-10 sm:mt-14 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-start">
@@ -251,16 +239,16 @@ export default function HomePage() {
               <ul className="border-t border-text-strong-950/10">
                 {[
                   [
-                    'Without it',
-                    'You repeat expensive finished work, maintain your own recovery database, or accept results whose meaning changed mid-run.',
+                    'With naive retries',
+                    'The payment succeeds on the gateway, the network drops the reply, the worker retries, and the customer is charged twice.',
                   ],
                   [
                     'With Telic',
-                    'Finished results are reused after the restart, the compatible update applies only to work that has not started, and the incompatible one is refused before it changes anything.',
+                    'The lost reply becomes `unknown`. Telic keeps the exact `intent_id` and runs `reconcile` to confirm the charge already succeeded — total charges: 1.',
                   ],
                   [
-                    'What you can see',
-                    'The tour shown here is the example’s real output. Its evaluator is deterministic, so it runs on a laptop with no credentials.',
+                    'Try both built-in demos',
+                    'Run `telic demo` for honest-effect reconciliation or `telic demo convergence` for oracle-gated AI/state-machine verification.',
                   ],
                 ].map(([label, text]) => (
                   <li key={label} className="border-b border-text-strong-950/10 py-5">
@@ -273,35 +261,43 @@ export default function HomePage() {
             <Reveal delay={0.06}>
               <OutputWindow
                 title="telic"
-                detail=" — examples/durable-evaluation-campaign"
-                command="cargo run -p telic-example-durable-evaluation-campaign -- demo"
+                detail=" — built-in demo"
+                command="./target/debug/telic demo"
                 lines={[
-                  { text: 'Telic: safely upgrade a running evaluation', strong: true },
+                  { text: 'Telic demo: crash-reconcile (honest external effects)', strong: true },
                   { text: '' },
-                  { text: 'Scenario        Evaluate 12 support tickets while the scoring policy changes.' },
-                  { text: '✓ Crash recovery  The worker stopped after 3 results; restart reused all 3.' },
-                  { text: '✓ Safe upgrade    3 completed results kept the original policy;' },
-                  { text: '                  9 future results used the update.' },
-                  { text: '✓ Compatibility   An incompatible scoring update was blocked before it changed work.' },
-                  { text: '✓ Outcome         12/12 finished without repeating completed evaluations.', strong: true },
+                  { text: 'Scenario         Charge $49.00 for pro-plan; drop the gateway response after dispatch.' },
+                  { text: '1. call          pricing.quote -> $49.00 USD' },
+                  { text: '2. effect        billing.charge dispatched (intent sha256:9f2a...)' },
+                  { text: '   ! response    network response lost -> marked UNKNOWN (NOT blindly resent)' },
+                  { text: '3. reconcile     queried original intent -> ResolvedApplied (ch_demo_1)' },
+                  { text: '' },
+                  { text: 'Naive retry      Would charge the card 2 times ($98.00).' },
+                  {
+                    text: 'Telic result     Charges applied: 1 | Reconciliations: 1 | Settlement: settled',
+                    strong: true,
+                  },
                 ]}
               />
             </Reveal>
           </div>
         </section>
 
-        {/* Model */}
+        {/* Model: 4 building blocks */}
         <section className={section}>
           <div className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-[424px_minmax(0,1fr)]">
             <Reveal>
-              <h2 className={cn(SCENE_COPY_TITLE_CLASS, 'text-balance')}>Flow, Run, Result.</h2>
+              <h2 className={cn(SCENE_COPY_TITLE_CLASS, 'text-balance')}>
+                Four primitives. Nothing else to memorize.
+              </h2>
               <p className={SCENE_COPY_DESCRIPTION_CLASS}>
-                That is the whole public model. A Flow is the program you author, a Run is its live
-                handle, and a Result is what it ends with. Four operations go inside a Flow; around
-                a Run you observe, decide and change.
+                Every Telic program is a Flow made from four operations. Start with{' '}
+                <InlineCode>call</InlineCode> and <InlineCode>effect</InlineCode>; add{' '}
+                <InlineCode>wait</InlineCode> and <InlineCode>scope</InlineCode> only when you need
+                approvals or verification gates.
               </p>
               <pre className="mt-8 overflow-x-auto rounded-16 bg-[var(--sem-detail-well)] px-5 py-4 font-mono text-[12.5px] leading-[22px] text-text-strong-950">
-                {'Flow -> Run -> Result\n\nInside a Flow:  call | wait | effect | scope\nOutside a Run:  observe | decide | change'}
+                {'Flow -> Run -> Result\n\nInside a Flow:  call | effect | wait | scope'}
               </pre>
             </Reveal>
             <Reveal delay={0.06}>
@@ -309,28 +305,54 @@ export default function HomePage() {
                 {operations.map((operation) => (
                   <li
                     key={operation.name}
-                    className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-text-strong-950/10 py-5 sm:grid-cols-[120px_minmax(0,1fr)] sm:items-baseline"
+                    className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-text-strong-950/10 py-5 sm:grid-cols-[110px_minmax(0,1fr)] sm:items-baseline"
                   >
                     <span className="font-mono text-[13px] font-medium text-text-strong-950">
                       {operation.name}
                     </span>
-                    <span className="text-paragraph-sm text-text-soft-500">{operation.use}</span>
+                    <div>
+                      <p className="text-label-sm text-text-strong-950">{operation.example}</p>
+                      <p className="mt-1 text-paragraph-sm text-text-soft-500">{operation.use}</p>
+                    </div>
                   </li>
                 ))}
               </ul>
-              <p className="mt-6 max-w-[560px] text-paragraph-sm text-text-soft-500">
-                TypeScript, Python, Rust and Go author the same frozen format. None of them
-                re-implements the engine: sealing, admission and replay stay in one small Rust
-                kernel.
-              </p>
             </Reveal>
+          </div>
+        </section>
+
+        {/* Progressive disclosure: Learn at your own pace */}
+        <section className={section}>
+          <SectionCopy title="Learn at your own pace.">
+            You do not need to read a formal specification or write custom plugins to start. Begin
+            at Level 1 and go deeper only when your system needs it.
+          </SectionCopy>
+          <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 lg:grid-cols-3">
+            {learningLadder.map((step, i) => (
+              <Reveal key={step.level} delay={i * 0.05} className="flex">
+                <LiftLink
+                  href={step.href}
+                  className={cn(
+                    fillCard,
+                    'flex w-full flex-col p-7 transition-colors duration-200 ease-entrance hover:bg-text-strong-950/[0.05] sm:p-8'
+                  )}
+                >
+                  <p className="font-mono text-[12px] text-text-soft-500">{step.level}</p>
+                  <h3 className={cn(DISPLAY_CARD_TITLE_CLASS, 'mt-3 text-balance')}>{step.title}</h3>
+                  <p className="mt-4 flex-1 text-paragraph-sm text-text-soft-500">{step.body}</p>
+                  <span className="mt-8 inline-flex text-label-13 text-text-strong-950 underline decoration-text-strong-950/25 underline-offset-4">
+                    {step.cta}
+                  </span>
+                </LiftLink>
+              </Reveal>
+            ))}
           </div>
         </section>
 
         {/* Capabilities */}
         <section className={section}>
           <SectionCopy title="Built for the failures that ordinary retries get wrong.">
-            Each one maps to code and tests in the repository today.
+            Every guarantee below is implemented and tested in the repository today.
           </SectionCopy>
 
           <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 md:grid-cols-6">
@@ -386,17 +408,18 @@ export default function HomePage() {
 
         {/* Build from source */}
         <section className={section}>
-          <SectionCopy title="Build it from a checkout.">
-            There is no package to install yet. You need a Rust toolchain; the SDKs are used from
-            the same checkout as the engine.
+          <SectionCopy title="Try it locally in under two minutes.">
+            Pre-1.0 preview — build the Rust CLI once from a checkout, then run demos, scaffold a
+            starter, or connect any of the four language SDKs.
           </SectionCopy>
           <Reveal className="mt-10 sm:mt-14" delay={0.06}>
             <CommandBlock
-              label="Clone the repository and build the engine"
+              label="Clone, build the CLI, and run the crash-reconcile demo"
               commands={[
                 'git clone https://github.com/telic-framework/telic.git',
                 'cd telic',
                 'cargo build -p telic-cli',
+                './target/debug/telic demo',
               ]}
             />
           </Reveal>
@@ -425,11 +448,11 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Machine-checked safety & version authority */}
+        {/* Machine-checked safety */}
         <section className={section}>
-          <SectionCopy title="Verified invariants, not best-effort conventions.">
-            Safety laws are proved inductively with Z3, bridged to the Rust kernel by bisimulation
-            testing, and anchored to exact version domains.
+          <SectionCopy title="Verified invariants under the hood.">
+            Simple on the surface, formally grounded underneath: Z3 safety proofs, strongly typed
+            SDKs, and closed version domains.
           </SectionCopy>
           <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 sm:grid-cols-2 lg:grid-cols-4">
             {verificationFacts.map((fact, i) => (
@@ -456,9 +479,9 @@ export default function HomePage() {
 
         {/* Three documentation pillars */}
         <section className={section}>
-          <SectionCopy title="Three pillars, one repository source of truth.">
-            Every guide, example, plugin doc and specification page compiles directly from Markdown
-            in the repository with no second copy.
+          <SectionCopy title="Three documentation pillars, one source of truth.">
+            Every guide, example, plugin doc, and specification page compiles directly from Markdown
+            in the repository.
           </SectionCopy>
           <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 lg:grid-cols-3">
             {docPillarCards.map((pillar, i) => (
@@ -484,33 +507,47 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Limits */}
+        {/* Honest boundaries & pre-1.0 note */}
         <section className={section}>
-          <SectionCopy title="What Telic does not claim.">
-            The limits are part of the contract, so they are stated as plainly as the features.
+          <SectionCopy title="Clear boundaries and project status.">
+            Single-domain durable execution is source-implemented; distributed failover and
+            untrusted-code sandboxing are separate proposed profiles.
           </SectionCopy>
           <div className="mt-10 grid grid-cols-1 gap-3 sm:mt-14 md:grid-cols-2">
             <Reveal className={cn(fillCard, 'p-7 sm:p-10')}>
-              <h3 className={DISPLAY_CARD_TITLE_CLASS}>One domain, trusted code.</h3>
+              <h3 className={DISPLAY_CARD_TITLE_CLASS}>What Telic does not claim.</h3>
               <p className="mt-4 max-w-[460px] text-paragraph-sm text-text-soft-500">
-                Telic is not a distributed consensus system and does not provide failover between
-                replicas. It is not an isolation boundary for untrusted code or tenants. Both are
-                separate, proposed profiles.
+                Telic is not a distributed consensus system or an untrusted-code sandbox, and a
+                plain <InlineCode>call</InlineCode> is repeatable if its reply is lost — use an{' '}
+                <InlineCode>effect</InlineCode> for any action that must not repeat.
               </p>
             </Reveal>
             <Reveal className={cn(fillCard, 'p-7 sm:p-10')} delay={0.06}>
-              <h3 className={DISPLAY_CARD_TITLE_CLASS}>No exactly-once from a provider.</h3>
+              <h3 className={DISPLAY_CARD_TITLE_CLASS}>Pre-1.0 developer preview.</h3>
               <p className="mt-4 max-w-[460px] text-paragraph-sm text-text-soft-500">
-                A plain <InlineCode>call</InlineCode> may run again when its response is lost before
-                the result is recorded. Use an <InlineCode>effect</InlineCode> for anything that
-                must not repeat. Telic does not certify third-party provider configurations.
+                The current tree is a partial terminal candidate built from source, with no public
+                release tag or package publication yet. See the{' '}
+                <Link
+                  href="/docs/conformance#status-ladder"
+                  className="text-text-strong-950 underline underline-offset-4"
+                >
+                  conformance status ladder
+                </Link>{' '}
+                and{' '}
+                <Link
+                  href="/docs/roadmap"
+                  className="text-text-strong-950 underline underline-offset-4"
+                >
+                  roadmap
+                </Link>{' '}
+                for exact gates.
               </p>
             </Reveal>
           </div>
         </section>
 
         {/* Closing */}
-        <section className={cn(container, 'pt-16 sm:pt-24 lg:pt-32')}>
+        <section className={cn(container, 'pt-8 sm:pt-12 lg:pt-16')}>
           <Reveal
             className={cn(
               fillCard,
@@ -519,18 +556,17 @@ export default function HomePage() {
           >
             <div>
               <h2 className={cn(SCENE_COPY_TITLE_CLASS, 'max-w-[640px] text-balance')}>
-                Read it, build it, break it.
+                Try the demo, then build your first flow.
               </h2>
               <p className={SCENE_COPY_DESCRIPTION_CLASS}>
-                Telic fits agent and tool workflows, long automations with signals and timers, and
-                operations that need approval or safe retries. For a short pure function it is the
-                wrong layer.
+                Ideal for AI agents with real-world tools, billing/deployment workflows, and
+                long-running approvals. Skip it for short, stateless request handlers.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <SitePill href="/docs/quick-start">Build from source</SitePill>
-              <SitePill href="/docs/specification" variant="soft">
-                Specification
+              <SitePill href="/docs/quick-start">Quick start</SitePill>
+              <SitePill href="/docs" variant="soft">
+                Read the docs
               </SitePill>
             </div>
           </Reveal>

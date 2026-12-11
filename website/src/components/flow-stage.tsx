@@ -6,102 +6,141 @@ import { WindowShell } from '@/offloop/browser-shell';
 import { Button } from '@/offloop/button';
 import { uiMotionSpring } from '@/offloop/motion';
 
-/**
- * The Plan ID every sample below seals to. Measured, not illustrative: each of
- * the four snippets was run against the Rust engine built from this checkout
- * (`cargo build -p telic-cli`) and printed this value. Re-run them if the
- * frozen IR or the sample changes.
- */
-export const HELLO_PLAN_ID =
-  'sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e';
-
 export const flowTabs: {
   id: string;
   label: string;
   file: string;
   origin: string;
+  outcome: string;
   code: string;
 }[] = [
   {
     id: 'typescript',
     label: 'TypeScript',
-    file: 'flow.mjs',
-    origin: 'sdk/typescript',
-    code: `import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
+    file: 'checkout.mjs',
+    origin: 'sdk/typescript · Layer 3',
+    outcome: 'Completed · 1 charge settled (0 duplicates)',
+    code: `import { defineFlow, EffectProfiles, LocalApp } from "telic";
 
-const candidate = new FlowBuilder("hello", {}, {})
-  .component("example.echo", {}, {}, "telic.component-output/1", {
-    capability: "echo",
-  })
-  .call("call.echo", "example.echo", { kind: "input" }, "message")
-  .finish({ kind: "binding", name: "message" });
+const checkout = defineFlow("checkout")
+  .call("step.quote", "pricing.quote", { kind: "input" }, "quote")
+  .effect("step.charge", "billing.charge", EffectProfiles.onCommit(),
+          { kind: "binding", name: "quote" }, "primary")
+  .finishBinding("quote");
 
-const plan = await new CliEngine("./target/debug/telic").seal(candidate);
-console.log(plan.plan_id);`,
+const app = new LocalApp()
+  .component("pricing.quote", (order) => ({ ...order, total_cents: 4900 }))
+  .effect("billing.charge", {
+    execute: (quote, ctx) => gateway.charge(quote, ctx.intentId),
+    reconcile: (_quote, ctx) => gateway.lookup(ctx.intentId),
+  });
+
+const result = await app.run(checkout, { item: "pro-plan" });`,
   },
   {
     id: 'python',
     label: 'Python',
-    file: 'flow.py',
-    origin: 'sdk/python',
-    code: `from telic import CliEngine, FlowBuilder
+    file: 'checkout.py',
+    origin: 'sdk/python · Layer 3',
+    outcome: 'Completed · 1 charge settled (0 duplicates)',
+    code: `from telic import EffectProfiles, LocalApp, define_flow
 
-candidate = (
-    FlowBuilder("hello", {}, {})
-    .component(
-        "example.echo", {}, {}, "telic.component-output/1",
-        {"capability": "echo"},
-    )
-    .call("call.echo", "example.echo", {"kind": "input"}, "message")
-    .finish({"kind": "binding", "name": "message"})
+checkout = (
+    define_flow("checkout")
+    .call("step.quote", "pricing.quote", {"kind": "input"}, "quote")
+    .effect("step.charge", "billing.charge", EffectProfiles.on_commit(),
+            {"kind": "binding", "name": "quote"}, "primary")
+    .finish_binding("quote")
 )
 
-plan = CliEngine("./target/debug/telic").seal(candidate)
-print(plan["plan_id"])`,
+app = LocalApp()
+
+@app.component("pricing.quote")
+def quote(order):
+    return {**order, "total_cents": 4900}
+
+app.effect("billing.charge", execute=charge_card, reconcile=lookup_charge)
+result = app.run(checkout, {"item": "pro-plan"})`,
   },
   {
     id: 'rust',
     label: 'Rust',
-    file: 'flow.rs',
-    origin: 'crates/telic-sdk',
-    code: `use std::collections::BTreeMap;
-use serde_json::json;
-use telic::{CliEngine, Engine, Expression, FlowBuilder, COMPONENT_OUTPUT_ARTIFACT_KIND};
+    file: 'checkout.rs',
+    origin: 'crates/telic-sdk · Layer 3',
+    outcome: 'Completed · 1 charge settled (in-process)',
+    code: `use telic::{LocalApp, SimpleEffectOutcome, SimpleFlow, SimpleReconcileOutcome, effect_on_commit};
 
-let candidate = FlowBuilder::new("hello", json!({}), json!({}))
-    .component(
-        "example.echo", json!({}), json!({}), COMPONENT_OUTPUT_ARTIFACT_KIND,
-        BTreeMap::from([("capability".to_owned(), "echo".to_owned())]),
-    )
-    .call("call.echo", "example.echo", Expression::Input, "message")
-    .finish(Expression::Binding { name: "message".to_owned() });
+let mut flow = SimpleFlow::<Order, Quote>::new("checkout");
+let quote = flow.call::<Order, Quote>("step.quote", "pricing.quote", flow.input(), "quote");
+flow.effect::<Quote, Receipt>("step.charge", "billing.charge", effect_on_commit(), quote.expr(), "primary");
+let candidate = flow.finish_binding(&quote);
 
-let plan = CliEngine::new("./target/debug/telic").seal(&candidate)?;
-println!("{}", plan.plan_id);`,
+let app = LocalApp::new()
+    .component::<Order, Quote, _>("pricing.quote", |o| Ok(Quote::new(o.item, 4900)))
+    .effect::<Quote, Receipt, _, _>(
+        "billing.charge",
+        |q, intent| gateway.charge(q, intent),
+        |_q, intent| gateway.lookup(intent),
+    );
+
+let result = app.run(&candidate, &Order::new("pro-plan"), "run:checkout")?;`,
   },
   {
     id: 'go',
     label: 'Go',
-    file: 'flow.go',
-    origin: 'sdk/go',
-    code: `engine := telic.CliEngine{Executable: "./target/debug/telic"}
+    file: 'checkout.go',
+    origin: 'sdk/go · Layer 3',
+    outcome: 'Completed · 1 charge settled (0 duplicates)',
+    code: `flow, _ := telic.NewSimpleFlow[Order, Quote]("checkout")
+quote := telic.SimpleCall[Order, Quote, Order, Quote](
+    flow, "step.quote", "pricing.quote", flow.InputExpr(), "quote",
+)
+telic.SimpleEffect[Order, Quote, Quote, Receipt](
+    flow, "step.charge", "billing.charge", telic.EffectProfileOnCommit(), quote.Expr(), "primary",
+)
+candidate := flow.FinishBinding(quote)
 
-candidate := telic.NewFlow("hello", telic.EmptyObjectSchema(), telic.EmptyObjectSchema()).
-    Component(
-        "example.echo", telic.EmptyObjectSchema(), telic.EmptyObjectSchema(),
-        telic.ComponentOutputArtifactKind, map[string]string{"capability": "echo"},
-    ).
-    Call("call.echo", "example.echo", telic.InputExpr(), "message").
-    Finish(telic.BindingExpr("message"))
+app := telic.NewLocalApp(telic.DiscoverCliEngine(""))
+telic.RegisterLocalComponent(app, "pricing.quote", quoteHandler)
+telic.RegisterLocalEffect(app, "billing.charge", chargeHandler, reconcileHandler)
 
-plan, err := engine.Seal(candidate)
-fmt.Println(plan.PlanID, err)`,
+result, err := telic.RunLocal(app, candidate, Order{Item: "pro-plan"}, "run:checkout")`,
+  },
+  {
+    id: 'yaml',
+    label: 'telic.yaml',
+    file: 'telic.yaml',
+    origin: 'telic apply · sugared manifest',
+    outcome: 'Verified in 2 attempts · 0 failed mutations released',
+    code: `manifest_version: "telic.manifest/1"
+name: demo.convergence
+flow:
+  entry: verify_ledger
+  components: [{ id: state_machine.propose }, { id: oracle.verify }]
+  effects:    [{ id: state_machine.publish, profile: on_commit }]
+  definitions:
+    - id: verify_ledger
+      body:
+        steps:
+          - id: ledger_scope
+            op: scope
+            convergence: { max_attempts: 4, context_bind: attempt_ctx }
+            body:
+              steps:
+                - { id: propose, op: call, component: state_machine.propose, input: { attempt_ctx: $attempt_ctx }, bind: candidate }
+                - { id: publish, op: effect, effect: state_machine.publish, occurrence: ledger-publish, input: $candidate }
+              result: $candidate
+            criterion:
+              independent_binding: true
+              steps: [{ id: verify, op: call, component: oracle.verify, input: $input, bind: verdict }]
+              result: $verdict
+            bind: verified
+        result: $verified`,
   },
 ];
 
-// The builder verbs every SDK shares; set in the strong ink so the four
-// languages read as one program.
-const VERB = /(\.(?:component|call|finish|seal|Component|Call|Finish|Seal)(?=\())/;
+const VERB =
+  /(\.(?:call|effect|component|finishBinding|finish_binding|run|SimpleCall|SimpleEffect|FinishBinding|RunLocal|RegisterLocalComponent|RegisterLocalEffect)(?=\())/;
 
 function CodeLine({ line }: { line: string }) {
   if (line === '') return <div className="h-[1lh]" />;
@@ -122,13 +161,13 @@ function CodeLine({ line }: { line: string }) {
   );
 }
 
-/** One frame of the stage: an editor window with one language's Flow and the Plan it seals to. */
+/** One frame of the stage: an editor window with one language's runnable Flow and its execution summary. */
 export function FlowFrame({ index, animate }: { index: number; animate: boolean }) {
   const active = flowTabs[index] ?? flowTabs[0];
 
   return (
     <WindowShell title={active.file} detail={` — ${active.origin}`}>
-      <div className="overflow-x-auto px-4 py-4 text-left font-mono text-[12px] leading-[21px] text-text-sub-600 sm:px-6 sm:py-6 sm:text-[12.5px] sm:leading-[22px] lg:h-[372px]">
+      <div className="overflow-x-auto px-4 py-4 text-left font-mono text-[12px] leading-[21px] text-text-sub-600 sm:px-6 sm:py-6 sm:text-[12.5px] sm:leading-[22px] lg:h-[404px]">
         <motion.div
           key={active.id}
           initial={animate ? { opacity: 0, y: 6 } : false}
@@ -146,10 +185,10 @@ export function FlowFrame({ index, animate }: { index: number; animate: boolean 
       <dl className="grid grid-cols-1 border-t-[0.5px] border-stroke-soft-200 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="min-w-0 px-4 py-3 text-left sm:px-6 sm:py-4">
           <dt className="text-paragraph-xs text-text-soft-500 sm:text-paragraph-13">
-            Plan ID, identical from all four SDKs
+            Execution outcome
           </dt>
           <dd className="no-scrollbar mt-1 overflow-x-auto whitespace-nowrap font-mono text-[12px] text-text-strong-950 sm:text-[12.5px]">
-            {HELLO_PLAN_ID}
+            {active.outcome}
           </dd>
         </div>
         <div className="px-4 py-3 text-left max-sm:hidden sm:px-6 sm:py-4">
@@ -157,8 +196,8 @@ export function FlowFrame({ index, animate }: { index: number; animate: boolean 
           <dd className="mt-1 font-mono text-[12.5px] text-text-strong-950">telic.ir/1</dd>
         </div>
         <div className="px-4 py-3 text-left max-sm:hidden sm:px-6 sm:py-4">
-          <dt className="text-paragraph-13 text-text-soft-500">Sealed by</dt>
-          <dd className="mt-1 text-label-sm text-text-strong-950">The Rust engine</dd>
+          <dt className="text-paragraph-13 text-text-soft-500">Runtime</dt>
+          <dd className="mt-1 text-label-sm text-text-strong-950">Rust kernel</dd>
         </div>
       </dl>
     </WindowShell>

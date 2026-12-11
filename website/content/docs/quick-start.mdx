@@ -1,69 +1,69 @@
 ---
 title: Quick start
-description: Build the engine from a source checkout, run crash recovery and live upgrades, seal one Flow in four languages, and run a calibrated manifest.
+description: See honest-effect crash reconciliation in 60 seconds, scaffold and apply a sugared telic.yaml, and run inline handlers in TypeScript, Python, Rust, or Go.
 ---
 
-<Callout title="Source checkout only" type="warn">
-  No release or package carries this code yet. Every command below runs against
-  a clone of the repository, and every SDK must come from the same checkout as
-  the Rust CLI engine.
+<Callout title="Pre-1.0 source checkout" type="info">
+  No public package carries this tree yet. Build the Rust CLI once from a clone
+  of the repository, then run demos, manifests, or any of the four language SDKs
+  against that binary.
 </Callout>
 
 ## Prerequisites
 
-- **Rust toolchain** matching `rust-toolchain.toml` (required to build `telic-cli` and run Rust examples).
-- Optional language toolchains for the SDK tabs below: **Node.js 22+ & pnpm 11+** (TypeScript), **Python 3.12+ & uv** (Python), **Go 1.26+** (Go), and **Z3** (formal proofs).
+- **Rust toolchain** matching `rust-toolchain.toml` (to build `./target/debug/telic`).
+- Optional, depending on which SDK tab you try: **Node.js 22+ & pnpm** (TypeScript), **Python 3.12+ & uv** (Python), or **Go 1.26+** (Go).
 
 <Steps>
   <Step>
-    ### Clone and run the crash-recovery & live-upgrade tour
-
-    A team is evaluating support cases through an expensive evaluator. Halfway through, a worker process dies, the team ships a compatible scoring upgrade, and a later incompatible change is attempted. Run the deterministic, credential-free tour:
+    ### Build the CLI and run the 60-second demo
 
     ```sh
     git clone https://github.com/telic-framework/telic.git
     cd telic
-    cargo run -p telic-example-durable-evaluation-campaign -- demo
+    cargo build -p telic-cli
+    ./target/debug/telic demo
     ```
 
-    The tour runs twelve evaluations, stops after three results, upgrades the scoring policy, resumes, and blocks an incompatible update:
+    `telic demo` runs a real checkout flow where the payment gateway applies the charge and drops the network reply. Instead of retrying blindly and charging twice, Telic marks the effect `UNKNOWN` and reconciles the original `intent_id`:
 
     ```text
-    Telic: safely upgrade a running evaluation
+    Telic demo: crash-reconcile (honest external effects)
 
-    Scenario        Evaluate 12 support tickets while the scoring policy changes.
-    ✓ Crash recovery  The worker stopped after 3 results; restart reused all 3.
-    ✓ Safe upgrade    3 completed results kept the original policy;
-                      9 future results used the update.
-    ✓ Compatibility   An incompatible scoring update was blocked before it changed work.
-    ✓ Outcome         12/12 finished without repeating completed evaluations.
+    Scenario         Charge $49.00 for pro-plan; drop the gateway response after dispatch.
+    1. call          pricing.quote -> $49.00 USD
+    2. effect        billing.charge dispatched (intent sha256:...)
+       ! response    network response lost -> marked UNKNOWN (NOT blindly resent)
+    3. reconcile     queried original intent -> ResolvedApplied (ch_demo_1)
+
+    Naive retry      Would charge the card 2 times ($98.00).
+    Telic result     Charges applied: 1 | Reconciliations: 1 | Settlement: settled
     ```
 
-    The [durable evaluation campaign guide](/docs/examples/durable-evaluation-campaign) breaks every phase into separate commands.
+    You can also run `./target/debug/telic demo convergence` to see an independent oracle reject a flawed attempt with zero released mutations before approving a verified retry.
   </Step>
 
   <Step>
-    ### Lose an effect response on purpose and reconcile it
+    ### Scaffold, apply, and inspect a concise `telic.yaml`
 
-    Simulate a provider that applies an external action whose acknowledgment never arrives:
+    `telic init` generates a self-contained sugared manifest (`$input`, `$candidate`, `profile: on_commit`, default schemas) that runs out of the box from any directory:
 
     ```sh
-    cargo run -p telic-example-hello-world -- Ada --unknown-once
+    ./target/debug/telic init /tmp/my-telic-flow
+    ./target/debug/telic apply /tmp/my-telic-flow/telic.yaml
     ```
 
-    Instead of sending the action a second time, Telic marks the effect `unknown`, retains its structural `intent_id` and execution binding, and reconciles the original intent before completing the Run. See [Hello World](/docs/examples/hello-world).
+    When running in durable SQLite mode (`mode: durable`, `store: "sqlite:./state.sqlite3"`), inspect persisted runs, occurrences, effects, and waits in a readable tree:
+
+    ```sh
+    ./target/debug/telic inspect --store sqlite --path ./state.sqlite3
+    ```
   </Step>
 
   <Step>
-    ### Build the CLI engine and seal one Flow in any of four languages
+    ### Run your first inline-handler Flow in 15 lines
 
-    Build `./target/debug/telic` once from the repository root:
-
-    ```sh
-    cargo build -p telic-cli
-    ```
-
-    Now author the exact same `telic.ir/1` Flow in your preferred language. Every SDK delegates sealing to `./target/debug/telic` over `telic.engine/1` and verifies the complete request echo — so all four seal to the identical `PlanId`:
+    Use Telic's Layer 3 ergonomic facade (`defineFlow` + `LocalApp` + `EffectProfiles`) to run normal functions in your language directly against the Rust kernel — no manual JSON Schemas, artifact kinds, or custom plugin binaries required.
 
     <Tabs items={['TypeScript', 'Python', 'Rust', 'Go']}>
       <Tab value="TypeScript">
@@ -73,133 +73,129 @@ description: Build the engine from a source checkout, run crash recovery and liv
         ```
 
         ```js
-        import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
+        import { defineFlow, EffectProfiles, LocalApp } from "./sdk/typescript/dist/src/index.js";
 
-        const candidate = new FlowBuilder("hello", {}, {})
-          .component("example.echo", {}, {}, "telic.component-output/1", {
-            capability: "echo",
-          })
-          .call("call.echo", "example.echo", { kind: "input" }, "message")
-          .finish({ kind: "binding", name: "message" });
+        const checkout = defineFlow("checkout")
+          .call("step.quote", "pricing.quote", { kind: "input" }, "quote")
+          .effect("step.charge", "billing.charge", EffectProfiles.onCommit(),
+                  { kind: "binding", name: "quote" }, "primary")
+          .finishBinding("quote");
 
-        const plan = await new CliEngine("./target/debug/telic").seal(candidate);
-        console.log(plan.plan_id);
+        const charges = new Map();
+        let dropOnce = true;
+
+        const app = new LocalApp({ executable: "./target/debug/telic" })
+          .component("pricing.quote", (order) => ({ ...order, total_cents: 4900 }))
+          .effect("billing.charge", {
+            execute: (quote, ctx) => {
+              if (!charges.has(ctx.intentId)) charges.set(ctx.intentId, { id: "ch_1", ...quote });
+              if (dropOnce) { dropOnce = false; return { outcome: "unknown" }; }
+              return { outcome: "applied", value: charges.get(ctx.intentId) };
+            },
+            reconcile: (_q, ctx) => charges.has(ctx.intentId)
+              ? { resolution: "resolved_applied", value: charges.get(ctx.intentId) }
+              : { resolution: "resolved_not_applied" },
+          });
+
+        const result = await app.run(checkout, { item: "pro-plan" });
+        console.log("Completed:", result, "Total charges:", charges.size);
         ```
       </Tab>
 
       <Tab value="Python">
-        ```sh
-        uv run --project sdk/python --frozen python - <<'PY'
-        from telic import CliEngine, FlowBuilder
+        ```python
+        from telic import EffectProfiles, LocalApp, define_flow
 
-        candidate = (
-            FlowBuilder("hello", {}, {})
-            .component(
-                "example.echo",
-                {},
-                {},
-                "telic.component-output/1",
-                {"capability": "echo"},
-            )
-            .call("call.echo", "example.echo", {"kind": "input"}, "message")
-            .finish({"kind": "binding", "name": "message"})
+        checkout = (
+            define_flow("checkout")
+            .call("step.quote", "pricing.quote", {"kind": "input"}, "quote")
+            .effect("step.charge", "billing.charge", EffectProfiles.on_commit(),
+                    {"kind": "binding", "name": "quote"}, "primary")
+            .finish_binding("quote")
         )
 
-        plan = CliEngine("./target/debug/telic").seal(candidate)
-        print(plan["plan_id"])
-        PY
+        charges = {}
+        drop_once = True
+        app = LocalApp(executable="./target/debug/telic")
+
+        @app.component("pricing.quote")
+        def quote(order):
+            return {**order, "total_cents": 4900}
+
+        def execute_charge(quote_val, intent_id):
+            global drop_once
+            charges.setdefault(intent_id, {"id": "ch_1", **quote_val})
+            if drop_once:
+                drop_once = False
+                return {"outcome": "unknown"}
+            return {"outcome": "applied", "value": charges[intent_id]}
+
+        def reconcile_charge(_quote_val, intent_id):
+            if intent_id in charges:
+                return {"resolution": "resolved_applied", "value": charges[intent_id]}
+            return {"resolution": "resolved_not_applied"}
+
+        app.effect("billing.charge", execute=execute_charge, reconcile=reconcile_charge)
+        result = app.run(checkout, {"item": "pro-plan"})
+        print("Completed:", result, "Total charges:", len(charges))
         ```
       </Tab>
 
       <Tab value="Rust">
         ```rust
-        use std::collections::BTreeMap;
-        use serde_json::json;
-        use telic::{COMPONENT_OUTPUT_ARTIFACT_KIND, CliEngine, Engine, Expression, FlowBuilder};
+        use serde::{Deserialize, Serialize};
+        use telic::{LocalApp, SimpleEffectOutcome, SimpleFlow, SimpleReconcileOutcome, effect_on_commit};
 
-        let candidate = FlowBuilder::new("hello", json!({}), json!({}))
-            .component(
-                "example.echo",
-                json!({}),
-                json!({}),
-                COMPONENT_OUTPUT_ARTIFACT_KIND,
-                BTreeMap::from([("capability".to_owned(), "echo".to_owned())]),
-            )
-            .call("call.echo", "example.echo", Expression::Input, "message")
-            .finish(Expression::Binding {
-                name: "message".to_owned(),
-            });
+        #[derive(Serialize, Deserialize)]
+        struct Order { item: String }
+        #[derive(Debug, Clone, Serialize, Deserialize)]
+        struct Quote { item: String, total_cents: i64 }
 
-        let plan = CliEngine::new("./target/debug/telic").seal(&candidate)?;
-        println!("{}", plan.plan_id);
+        let mut flow = SimpleFlow::<Order, Quote>::new("checkout");
+        let quote = flow.call::<Order, Quote>("step.quote", "pricing.quote", flow.input(), "quote");
+        flow.effect::<Quote, Quote>("step.charge", "billing.charge", effect_on_commit(), quote.expr(), "primary");
+        let candidate = flow.finish_binding(&quote);
+
+        let app = LocalApp::new()
+            .component::<Order, Quote, _>("pricing.quote", |o| Ok(Quote { item: o.item, total_cents: 4900 }))
+            .effect::<Quote, Quote, _, _>(
+                "billing.charge",
+                |q, _intent| Ok(SimpleEffectOutcome::Applied(q)),
+                |q, _intent| Ok(SimpleReconcileOutcome::ResolvedApplied(q)),
+            );
+
+        let out = app.run(&candidate, &Order { item: "pro-plan".into() }, "run:checkout")?;
+        println!("Completed: {out:?}");
         ```
       </Tab>
 
       <Tab value="Go">
         ```go
-        engine := telic.CliEngine{Executable: "./target/debug/telic"}
+        // At top of main(): if telic.MaybeServeLocalBridge() { return }
+        flow, _ := telic.NewSimpleFlow[Order, Quote]("checkout")
+        quote := telic.SimpleCall[Order, Quote, Order, Quote](
+            flow, "step.quote", "pricing.quote", flow.InputExpr(), "quote",
+        )
+        telic.SimpleEffect[Order, Quote, Quote, Quote](
+            flow, "step.charge", "billing.charge", telic.EffectProfileOnCommit(), quote.Expr(), "primary",
+        )
+        candidate := flow.FinishBinding(quote)
 
-        candidate := telic.NewFlow("hello", telic.EmptyObjectSchema(), telic.EmptyObjectSchema()).
-            Component(
-                "example.echo",
-                telic.EmptyObjectSchema(),
-                telic.EmptyObjectSchema(),
-                telic.ComponentOutputArtifactKind,
-                map[string]string{"capability": "echo"},
-            ).
-            Call("call.echo", "example.echo", telic.InputExpr(), "message").
-            Finish(telic.BindingExpr("message"))
+        app := telic.NewLocalApp(telic.DiscoverCliEngine("./target/debug/telic"))
+        telic.RegisterLocalComponent(app, "pricing.quote", func(o Order) (Quote, error) {
+            return Quote{Item: o.Item, TotalCents: 4900}, nil
+        })
+        telic.RegisterLocalEffect(app, "billing.charge", chargeFn, reconcileFn)
 
-        plan, err := engine.Seal(candidate)
-        fmt.Println(plan.PlanID, err)
+        out, err := telic.RunLocal(app, candidate, Order{Item: "pro-plan"}, "run:checkout")
         ```
       </Tab>
     </Tabs>
-
-    Measured output from this source checkout:
-
-    ```text
-    sha256:2b5a9396842f0bc7f06ddebaaa780385ff8d7ccee3fd7e2b48be3ae98fde035e
-    ```
-
-    Need compile-time typed inputs, outputs, and bindings? All four SDKs also include an opt-in Layer 2 typed facade (`TypedFlowBuilder`, `seal_typed` / `run_typed` / `start_typed`, and optional schema derivation) that emits byte-identical `PlanCandidate` JSON and seals to the same `PlanId`. See [SDKs & multi-language integration](/docs/sdks#3-strongly-typed-layer-2-facade-and-schema-derivation).
-  </Step>
-
-  <Step>
-    ### Run a declarative manifest gated by calibration mutants and an Oracle
-
-    Compile and apply `examples/oracle-verification/telic.yaml`. Before Attempt 1 runs, Telic kills three declared calibration mutants, aborts Attempt 1 with zero released writes, and commits only after Attempt 2 satisfies the independent Oracle and all five `min_reach` state tags:
-
-    ```sh
-    ./target/debug/telic manifest compile examples/oracle-verification/telic.yaml
-    ./target/debug/telic apply examples/oracle-verification/telic.yaml
-    ```
-
-    The command prints a canonical `telic.apply-report/1` JSON report with `"outcome": "completed"`, `"attempts": 2`, three killed calibration mutants, five reached states, and the admitted `CulminationWitness`.
   </Step>
 </Steps>
 
 ## Where to go next
 
-<Cards>
-  <Card
-    title="Core concepts"
-    description="Understand Flows, VECs, honest effects, execution bindings, convergence and live evolution."
-    href="/docs/concepts"
-  />
-  <Card
-    title="Durable execution & recovery"
-    description="Deep dive into StateRoot CAS, logical Clock claims, explicit takeover, waits and virtual work."
-    href="/docs/durable-execution"
-  />
-  <Card
-    title="SDKs & multi-language integration"
-    description="Use the strongly typed Layer 2 facade, DurableEngine, custom transports, wire bounds and four-language parity matrix."
-    href="/docs/sdks"
-  />
-  <Card
-    title="Oracle verification & calibration"
-    description="Learn how SplitMix64 histories, shrinking, min_reach and external oracle.calibrate gates work."
-    href="/docs/oracle-and-calibration"
-  />
-</Cards>
+- **Level 2 (30 min):** Read [SDKs & multi-language integration](/docs/sdks) for durable SQLite runs (`app.runDurable`) and strict Layer 2 schemas, or [Culmination and `telic.yaml`](/docs/culmination-and-manifest) for oracle-gated scopes.
+- **Crash & live-upgrade tour:** Run `cargo run -p telic-example-durable-evaluation-campaign -- demo` ([guide](/docs/examples/durable-evaluation-campaign)).
+- **Level 3 (Deep dive):** Read [Core concepts](/docs/concepts), [Durable execution](/docs/durable-execution), and [Formal verification](/docs/formal-verification).

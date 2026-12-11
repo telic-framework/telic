@@ -1,136 +1,98 @@
 ---
 title: Overview
-description: What Telic is for, what the current source tree supports, how the three documentation pillars are organized, and where to read next.
+description: Plain-language guide to what Telic solves, its four primitives, the 3-level learning path, and honest project boundaries.
 ---
 
-Telic is a semantic execution fabric for programs that must remain correct
-across suspension, retries, external side effects, worker changes, historical
-replay and live evolution.
+Telic helps long-running workflows and AI agents interact with the real world
+without guessing on failure: it keeps completed work across crashes, turns lost
+external responses into `unknown -> reconcile` instead of duplicate side
+effects, and gates real-world mutations behind independent verification.
 
-<Callout title="Status: unreleased source candidate" type="warn">
-  The repository holds a partial terminal candidate. It is source-implemented
-  and has passed focused test gates, but its final full validation is still
-  pending. There is no release tag, no published package and no deployment.
-  Build Telic from a source checkout; do not expect to find it on a package
-  registry. The [status ladder](/docs/conformance#status-ladder) defines each
-  of these terms.
+<Callout title="Pre-1.0 developer preview" type="info">
+  Single-domain durable execution, honest effects, bounded virtual work, live
+  evolution, and four strongly typed SDKs are implemented in source, with no
+  public release tag or package registry publication yet. Build from a source
+  checkout — see the [conformance status ladder](/docs/conformance#status-ladder)
+  and [roadmap](/docs/roadmap) for exact validation gates.
 </Callout>
 
-## The problem it addresses
+## Why Telic exists
 
-A program that runs for hours, calls outside services and gets upgraded while
-it runs can fail in ways an ordinary retry makes worse:
+Ordinary retry loops break down whenever a program touches external systems or
+runs longer than one process:
 
-- a worker crashes after doing expensive work, and the work is repeated;
-- a request times out after it was sent, the caller retries, and a payment,
-  message or deployment happens twice;
-- an old worker finishes late and overwrites what its replacement decided;
-- the code changes mid-run and earlier results quietly mean something else.
+| What goes wrong | Naive retry loop | Telic |
+| --- | --- | --- |
+| Payment or API call times out after sending | Retries and charges or sends twice | Marks `unknown` and reconciles the original `intent_id` |
+| AI agent proposes a broken patch | Executes or pushes anyway | Aborts scope with 0 released mutations and retries with counterexamples |
+| Worker crashes halfway through a long job | Repeats expensive completed steps | Resumes from durable state and reuses finished results |
+| Old worker finishes after a takeover | Overwrites newer decisions | Stale execution fence rejects late output |
+| Code changes mid-run | Quietly reinterprets earlier work | Completed work keeps its original Plan; incompatible changes fail closed |
 
-Telic keeps finished work, treats a lost response as an open question rather
-than a failure, rejects late output from a worker that lost ownership, and
-never lets an upgrade reinterpret history.
-
-## The public model
+## Four primitives to learn
 
 ```text
 Flow -> Run -> Result
 
-Inside a Flow:  call | wait | effect | scope
-Outside a Run:  observe | decide | change
+Inside a Flow:  call | effect | wait | scope
 ```
 
-| Operation | Use it for |
-| --- | --- |
-| `call` | Repeatable computation. If its response is lost before the result is recorded, it may run again. |
-| `wait` | Suspending for a signal, a timer or typed external input until an identified `WaitActivation` commits. |
-| `effect` | An identified observation or change in the outside world, with an explicit policy for dispatch and `unknown` reconciliation. |
-| `scope` | Grouping decisions, gating `on_scope_commit` effects, and optionally requiring a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
-
-A Flow is authored with the TypeScript, Python, Rust or Go SDK, or declared in a
-`telic.yaml` manifest. Every route produces the same frozen `telic.ir/1` Plan
-format, and one small Rust kernel seals, admits and replays it.
-
-## Capability & implementation matrix
-
-| Capability surface | Current status | Authoritative entry |
+| Primitive | Everyday example | Failure behavior |
 | --- | --- | --- |
-| Semantic kernel (`telic.ir/1`, replay, effects, culmination) | Source-implemented; full gate pending | [Semantic specification](/docs/specification) |
-| Durable single-domain execution (`StateRoot` CAS, Clock claims, waits, outbox) | Partial terminal candidate; validation pending | [Durable execution & recovery](/docs/durable-execution) |
-| Large virtual work (bounded frontiers, fairness, leases, cold archive) | Partial terminal candidate; validation pending | [Durable execution & recovery](/docs/durable-execution#6-bounded-queries-and-large-virtual-work) |
-| Live evolution (`latest_compatible`, canary/shadow, quiescence migration) | Partial terminal candidate; validation pending | [Live evolution & safe upgrades](/docs/live-evolution) |
-| Culmination, `telic.manifest/1`, Oracle calibration & Z3 SMT proofs | Implemented (13/13 Z3 obligations + refinement) | [Culmination and telic.yaml](/docs/culmination-and-manifest) · [Formal verification](/docs/formal-verification) |
-| Four-language SDKs (Rust, TypeScript, Python, Go over `telic.engine/1`) | Source-implemented; validation pending | [SDKs & multi-language integration](/docs/sdks) |
-| Replicated domain / Strong untrusted-code isolation | `Proposed` (not implemented) | [Conformance and status](/docs/conformance) |
+| `call` | Quote a price, call an LLM, transform data | Repeatable computation; safe to run again if its reply is lost before checkpoint. |
+| `effect` | Charge a card, deploy code, send a message | External action with an explicit policy (`EffectProfiles.onCommit()`, `readOnly()`, `requiresApproval()`). Lost replies become `unknown` and reconcile instead of resending. |
+| `wait` | Human approval, webhook, logical timer | Durable suspension until an identified activation arrives. |
+| `scope` | Verify an AI patch before pushing | Groups steps, holds `on_scope_commit` effects until commit, and optionally requires a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
 
-## How the documentation is organized
+## Learn at your own pace (3 levels)
 
-Use the top navigation tabs to switch between the three documentation pillars:
+You do not need to learn formal semantics or write custom plugins to get started:
 
-- **Documentation** *(you are here)* — Quick start, mental model, Glossary, Architecture, durable execution, live evolution, four-language SDKs, five runnable examples, single-domain operations, and structured troubleshooting.
-- **[Verification & Plugins](/docs/culmination-and-manifest)** — Scope culmination, `telic.manifest/1`, `telic-oracle` calibration mutants, Z3 SMT inductive proofs, self-hosting, building custom `telic.plugin/1` subprocesses, and the official plugin catalog.
-- **[Specification & Reference](/docs/specification)** — Normative RFC-2119 semantic specification, CLI & manifest reference, 341 exact-reject version domains, conformance status ladder, testing harness, roadmap, ADRs, and documentation governance.
-
-## Choose your path
-
-| If you want to… | Follow this sequence |
-| --- | --- |
-| **Evaluate Telic in 5 minutes** | [Quick start](/docs/quick-start) -> [Core concepts](/docs/concepts) -> [Durable evaluation campaign](/docs/examples/durable-evaluation-campaign) -> [Conformance and status](/docs/conformance) |
-| **Build a durable application with an SDK** | [Core concepts](/docs/concepts) -> [Durable execution & recovery](/docs/durable-execution) -> [SDKs & multi-language integration](/docs/sdks) -> [Operations & single-domain setup](/docs/operations) |
-| **Gate effects with Oracles & plugins** | [Culmination and telic.yaml](/docs/culmination-and-manifest) -> [Oracle verification & calibration](/docs/oracle-and-calibration) -> [Building & binding plugins](/docs/building-plugins) -> [Live worktree self-hosting](/docs/examples/live-worktree-self-hosting) |
-| **Audit semantics, proofs & error contracts** | [Semantic specification](/docs/specification) -> [Formal verification](/docs/formal-verification) -> [Version contracts & compatibility](/docs/version-contracts) -> [Troubleshooting & diagnostics](/docs/troubleshooting) |
+| Level | Time | Goal | Start here |
+| --- | --- | --- | --- |
+| **Level 1** | 5 min | Run `telic demo`, scaffold a starter with `telic init`, and run inline handlers with `LocalApp` in TypeScript, Python, Rust, or Go. | [Quick start](/docs/quick-start) |
+| **Level 2** | 30 min | Add honest effect reconciliation, durable waits, and oracle-gated verification scopes in concise `telic.yaml`. | [Culmination and telic.yaml](/docs/culmination-and-manifest) · [SDKs](/docs/sdks) |
+| **Level 3** | Deep dive | Inspect authenticated `StateRoot` CAS, live `latest_compatible` upgrades, million-item virtual scheduling, and 13 Z3 SMT safety theorems. | [Core concepts](/docs/concepts) · [Architecture](/docs/architecture) · [Specification](/docs/specification) |
 
 ## Start exploring
 
 <Cards>
   <Card
-    title="Quick start"
-    description="Run the crash-recovery & live-upgrade tour, seal one Flow in 4 languages, and run telic apply."
+    title="Quick start (5 min)"
+    description="Run telic demo, scaffold with telic init, and execute inline handlers in 4 languages."
     href="/docs/quick-start"
   />
   <Card
-    title="Durable execution & recovery"
-    description="See how StateRoot CAS, issued Clock claims, takeover fences, waits and outbox policies compose."
-    href="/docs/durable-execution"
+    title="SDKs & LocalApp"
+    description="Use Layer 3 LocalApp & defineFlow for zero boilerplate, or Layer 1/2 for strict schemas and durable controls."
+    href="/docs/sdks"
   />
   <Card
-    title="Oracle verification & calibration"
-    description="Enforce formal laws, min_reach state coverage and pre-run calibration mutants before releasing mutations."
-    href="/docs/oracle-and-calibration"
+    title="Culmination & telic.yaml"
+    description="Write concise sugared manifests and gate mutating effects behind independent verification criteria."
+    href="/docs/culmination-and-manifest"
   />
   <Card
     title="CLI & manifest reference"
-    description="Look up exact telic commands, telic.engine/1 envelopes, telic.manifest/1 fields and apply reports."
+    description="Look up telic demo, init, apply, inspect, and exact telic.manifest/1 sugar and schema rules."
     href="/docs/cli-and-manifest-reference"
   />
   <Card
-    title="Operations & single-domain setup"
-    description="Configure SQLite WAL+FULL or DirectoryStore, Clock persistence, activation drivers and offline compaction."
-    href="/docs/operations"
+    title="Durable execution & recovery"
+    description="See how StateRoot CAS, issued Clock claims, takeover fences, waits, and outbox policies compose."
+    href="/docs/durable-execution"
   />
   <Card
-    title="Troubleshooting & diagnostics"
-    description="Decode EngineFailure categories, retry_disposition values, unknown_world_outcome and apply failures."
-    href="/docs/troubleshooting"
+    title="Formal verification"
+    description="Inspect the 13 Z3 SMT-LIB2 safety obligations and executable bisimulation refinement."
+    href="/docs/formal-verification"
   />
 </Cards>
-
-## Single-source repository rendering
-
-Apart from this overview and the quick start, every page on this site is
-rendered directly from Markdown in the
-[repository](https://github.com/telic-framework/telic); the site keeps no
-second copy. Maintainer-only operational material stays in the repository: the
-release runbook (`docs/releasing.md`), the generated 341-domain table
-(`docs/version-domains.md`, summarized in
-[Version contracts](/docs/version-contracts)), store migration runbooks
-(`docs/migrations/README.md`), per-profile maintainer notes (`docs/profiles/`),
-and internal design reviews.
 
 ## What Telic does not claim
 
 Telic is not a distributed consensus system, does not provide failover between
-replicas, and is not an isolation boundary for untrusted code. It does not give
-exactly-once behaviour from a provider: a plain `call` can run again when its
-response is lost, which is why anything that must not repeat belongs in an
+replicas, and is not an isolation boundary for untrusted code. It does not grant
+exactly-once delivery from a third-party provider: a plain `call` can run again
+if its reply is lost, which is why anything that must not repeat belongs in an
 `effect`.

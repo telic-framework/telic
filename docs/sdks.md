@@ -46,6 +46,21 @@ Then prepare your target language SDK from the same checkout:
 
 To verify cross-language protocol parity and the machine-checked typing budget (`tests/harness/sdk-type-budget.json`, including `mypy --strict`, `tsc`, `go doc -all`, Rust `compile_fail` doctests, and negative compile-time type tests), run `./scripts/verify-sdk.sh <rust|typescript|python|go>` or `python3 scripts/verify_sdk_typing.py --language <rust|typescript|python|go>`.
 
+## 1.5. Quick start: Layer 3 ergonomic facade (`SimpleFlow`, `LocalApp`, `EffectProfiles`)
+
+If you want to run a real workflow locally in 15 lines without writing manual JSON Schemas, artifact kinds, or custom `telic.plugin/1` subprocess binaries, start with **Layer 3**:
+
+- **Semantic `EffectProfile` presets:** `readOnly` / `read_only`, `onCommit` / `on_commit`, `onCommitIrreversible` / `on_commit_irreversible`, and `requiresApproval` / `requires_approval`.
+- **Zero-boilerplate `SimpleFlow` / `defineFlow`:** supplies default open object schemas (`{"type": "object"}`) and `telic.component-output/1`, compiling to the **exact same `telic.ir/1` JSON and `PlanId`** as Layer 1 and Layer 2.
+- **In-process `LocalApp`:** registers plain functions/closures in TypeScript, Python, Go, or Rust and bridges them cleanly to the real Rust Engine (with `unknown -> reconcile` support and one-line local SQLite durability via `runDurable` / `run_durable`).
+
+| Language | Layer 3 authoring & local runner symbols |
+| --- | --- |
+| **TypeScript** (`sdk/typescript`) | `defineFlow`, `SimpleFlow`, `EffectProfiles`, `discoverCliEngine`, `LocalApp` (`.component`, `.effect`, `.run`, `.runDurable`) |
+| **Python** (`sdk/python`) | `define_flow`, `SimpleFlow`, `EffectProfiles`, `discover_cli_engine`, `LocalApp` (`@app.component`, `.effect`, `.run`, `.run_durable`) |
+| **Rust** (`crates/telic-sdk`) | `SimpleFlow`, `LocalApp` (`.component`, `.effect`, `.run`, `.serve_stdio`), `SimpleEffectOutcome`, `SimpleReconcileOutcome`, `effect_read_only`, `effect_on_commit`, `effect_on_commit_irreversible`, `effect_requires_approval` |
+| **Go** (`sdk/go`) | `NewSimpleFlow`, `SimpleCall`, `SimpleEffect`, `EffectProfileReadOnly`, `EffectProfileOnCommit`, `EffectProfileOnCommitIrreversible`, `EffectProfileRequiresApproval`, `DiscoverCliEngine`, `PluginServer`, `LocalPluginTarget`, `MaybeServeLocalBridge`, `LocalApp`, `RunLocal` |
+
 ## 2. Authoring and sealing one Flow in all four languages (Layer 1)
 
 Every component declaration requires an explicit Plan-owned `output_artifact_kind` — there is no implicit default:

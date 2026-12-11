@@ -12,6 +12,15 @@ cargo build -p telic-cli
 
 The resulting binary (`./target/debug/telic`) exposes the following closed command set. On error, direct CLI subcommands print diagnostics to stderr and exit with status `2`.
 
+### Getting started & inspection
+
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `telic --help` / `telic help` | *(none)* | Print categorized getting-started and engine-protocol help (exits `0`). |
+| `telic demo` | `[crash-reconcile\|convergence] [--json]` | Run a 1-second zero-setup local demonstration of honest-effect crash reconciliation (`unknown -> reconcile`, default) or oracle-gated scope convergence. |
+| `telic init` | `[dir] [--template yaml\|typescript\|python\|go\|rust] [--force]` | Scaffold a minimal, immediately runnable starter project (defaults to a self-contained sugared `telic.yaml`). Refuses to overwrite existing files unless `--force` is passed. |
+| `telic inspect` | `--store <sqlite\|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]` | Read-only inspection of persisted runs, occurrences, effects, and waits in a human-readable table/tree (or JSON). |
+
 ### Engine RPC transport
 
 | Command | Purpose |
@@ -82,6 +91,14 @@ Schema authority: [`schemas/engine-protocol.schema.json`](../schemas/engine-prot
 ## 3. `telic.manifest/1` schema reference
 
 Schema authority: [`schemas/manifest.schema.json`](../schemas/manifest.schema.json) (`additionalProperties: false` everywhere).
+
+### Authoring sugar (`desugar_manifest_value`)
+
+Before deserializing a `telic.yaml` / `telic.json` manifest into canonical `telic.manifest/1`, `telic-manifest` runs a deterministic, lossless desugaring pass (`crates/telic-manifest/src/sugar.rs`) that produces byte-identical `PlanCandidate` JSON and the exact same `PlanId` as verbose manifests:
+
+- **Defaults:** omitted `bindings` defaults to `{ providers: [] }`; omitted `policy` defaults to `{}`; omitted `input_schema`/`output_schema` on components, effects, and definitions default to `{ type: "object" }`; omitted `output_artifact_kind` on components defaults to `telic.component-output/1`; omitted `requirements`/`properties` default to `{}`; omitted provider `implementation_id` defaults to `provider_id` and `revision` defaults to `"1"`.
+- **Effect profile presets:** `effect.profile` accepts either the full 5-field object or one of `"read_only"`, `"on_commit"` (`"mutating_on_commit"`), `"on_commit_irreversible"`, or `"requires_approval"` (`"explicit"`). Unknown preset strings fail closed.
+- **Expression shorthands:** in `step.input`, `region.result`, and `criterion.result`, `"$input"` expands to `{ kind: "input" }`, `"$<name>"` expands to `{ kind: "binding", name: "<name>" }`, `"$$..."` expands to a literal string starting with `"$"`, plain objects without `"kind"` expand to `{ kind: "object", fields: ... }`, arrays expand to `{ kind: "array", items: ... }`, and scalars expand to `{ kind: "literal", value: ... }`. Canonical `{ kind: ... }` expressions pass through unchanged.
 
 ### Top-level structure
 

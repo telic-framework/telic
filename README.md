@@ -2,755 +2,170 @@
 
 [![CI](https://github.com/telic-framework/telic/actions/workflows/ci.yml/badge.svg)](https://github.com/telic-framework/telic/actions/workflows/ci.yml)
 
-Telic is a semantic execution fabric for programs that must remain correct
-across suspension, retries, external side effects, worker changes, historical
-replay, and live evolution.
+**Durable workflows and AI agents that never blindly retry the real world.**
 
-Its purpose is to keep one live computation coherent when durability,
-transactional state, ambiguous world effects, authority, replay and historical
-forks, large virtual work, and live Plan evolution interact. Telic's central
-runtime object is a **versioned effectful continuation**: durable,
-version-bound execution state that carries Plan identity, typed frame/state,
-waits, scope, epoch, execution fence, and at most one active driver claim.
-Effect obligations, coordination leases, budget, and causal position remain in
-their owning Machine or durable-profile authority and are derived together for
-an exact-head quiescence decision.
+When a worker crashes, a payment API times out, or an AI agent proposes a
+change, ordinary retry loops guess and break things. Telic keeps completed work
+across restarts, turns lost external responses into `unknown -> reconcile`
+instead of duplicate side effects, and gates real-world actions behind
+independent verification.
 
-The public model stays deliberately small - `Flow -> Run -> Result`, with
-`call / wait / effect / scope` inside a Flow and `observe / decide / change`
-around a Run. Under that facade, immutable Plans, causal Events, and Artifacts
-are the only canonical truth; graphs, frontiers, schedulers, and debugger views
-are rebuildable projections. Languages, databases, queues, sandboxes,
-providers, and deployment topologies remain replaceable realizations rather
-than framework semantics.
+> **Pre-1.0 developer preview:** single-domain durable execution, honest
+> effects, bounded virtual work, live evolution, Z3 safety proofs, and four
+> strongly typed SDKs (TypeScript, Python, Rust, Go) are implemented in this
+> source tree, with no public release tag or package registry publication yet.
+> Build from a checkout — see the [conformance status ladder](docs/conformance.md#status-ladder)
+> and [roadmap](docs/roadmap.md) for exact gates and limits.
 
-> **Project status:** the current unreleased tree is a **partial terminal
-> candidate** for the complete single-domain execution profile: durable
-> suspension and recovery, honest effect handling, bounded virtual work, safe
-> live evolution, and an optional Agent interaction plugin. Those terminal
-> paths are source-implemented and have passed multiple focused gates, but the
-> exact source generation is still changing under review and its final frozen
-> full gate is validation pending. No release tag, package publication,
-> operator migration, or deployment exists for this candidate; code presence
-> is not published or production evidence. Telic is not a distributed
-> consensus system or an untrusted-code isolation boundary. See the
-> [conformance status](docs/conformance.md#status-ladder) and
-> [roadmap](docs/roadmap.md) for the promotion gates and separate future
-> profiles.
+---
 
-## What Telic gives you
+## Try it in 60 seconds
 
-- **One Flow format across languages.** TypeScript, Python, Rust, and Go SDKs
-  produce the same frozen `telic.ir/1` Plan, including reusable definition
-  declaration and invocation.
-- **Stable program identity.** Validated Plans are canonicalized and assigned a
-  content-addressed `PlanId`.
-- **Closed Engine correlation.** Every `telic.engine/1` success echoes the complete
-  inner request the strict decoder executed, and SDKs compare it with their
-  actual sent wire before accepting the response. Failures have no request echo
-  because decoding itself may fail; predecessor success shapes are
-  rejected.
-- **Safe command retries.** Repeating the same command returns the original
-  receipt; reusing its ID for different work fails.
-- **Stale-worker protection.** Provider Attempts carry an execution fence that
-  is separate from semantic occurrence identity, so an older driver cannot
-  commit after ownership changes.
-- **Identified durable wake-ups.** Signal and timer deliveries carry stable
-  activation identities, so redelivery is idempotent and consume-once winners
-  are decided by durable CAS rather than worker timing.
-- **Honest external effects.** A timeout after dispatch becomes `unknown`, not
-  an automatic duplicate operation.
-- **Explicit reconciliation.** An ambiguous effect is resolved through its
-  original identity, arguments, and plugin binding.
-- **Portable resources between Runs.** Pass inline text/JSON/bytes, large
-  objects, directories, collections, sandbox snapshots, remote-drive items, or
-  public URLs through one versioned Resource Handle without choosing a storage
-  provider in the framework.
-- **Replaceable integrations.** Plans name abstract operations rather than
-  queues, object stores, vendors, endpoints, or credentials.
-- **Deterministic state replay.** Exact command records, receipts, admissions,
-  and canonical Events rebuild the same Run projection and digest.
-- **Verified culmination & bounded convergence.** Scopes can declare a pure
-  `criterion` and bounded `convergence` (`1..=32` attempts). Mutating
-  `on_scope_commit` effects cannot release until a verified `Satisfied`
-  `CulminationWitness` is admitted, optionally with strictly disjoint body and
-  criterion providers (`independent_binding: true`).
-- **Universal declarative manifest (`telic.manifest/1`).** Author package
-  `imports`, declarative `flow` definitions and contracts, concrete `bindings`,
-  and execution/calibration `policy` in one four-section `telic.yaml` file and
-  execute them with `telic apply`.
-- **Machine-checked formal safety.** Core effect and culmination laws are
-  proved inductively in SMT-LIB2 via Z3 (`scripts/verify-formal.py`), checked
-  against vacuity by a negative calibration proof, and bridged to
-  `telic_core::Machine` by executable bisimulation refinement.
-- **Safe reusable evolution.** Logical module references follow the newest
-  compatible revision by default when a new Plan is linked, while every sealed
-  Plan and admitted occurrence remains immutable and replayable.
-
-## When to use Telic
-
-Telic is designed for programs that may outlive one process or implementation:
-
-- agent and tool workflows with externally visible actions;
-- long-running automation with signals, timers, or human input;
-- operations that need approval, auditability, or safe retry behavior;
-- systems that must change workers or providers without reinterpreting history;
-- compiler or SDK frontends that need one language-neutral execution contract;
-- runtime research that needs executable semantics rather than scheduler-specific
-  behavior.
-
-Telic is probably not the right layer for a short, pure function or a normal
-request/response handler with no durable state or external side effects.
-
-## Optional Agent integration
-
-Telic does not define an Agent Loop, Session model, message stream, model/tool
-turn, or wire protocol. Those are application-domain concerns. The separately
-owned [`plugins/agent-interaction`](plugins/agent-interaction/README.md) package
-shows how an Agent integration can lower Session updates, input waits, host
-occurrences, workspace changes, and finalized streams onto generic Telic waits,
-effects, resources, and typed durable profile controls. ACP, MCP, A2A, editor, and
-provider support belongs in additional plugins above that package, not in
-framework core, CLI, or SDK semantics.
-
-## Official plugins
-
-The current source candidate includes a day-one adapter set without making any
-provider canonical:
-
-- SQLite and atomic-directory durable stores;
-- content-addressed filesystem and Apache `object_store` Resources;
-- acknowledgement-coupled HTTP signals and durable logical timers;
-- an exact-generation, restart-monotonic Clock receipt ledger with current-head
-  execution admission, exact historical replay, and lease/scheduling
-  observations;
-- a bounded process executor;
-- composable OpenTelemetry/OTLP observation;
-- official RMCP tool mapping above the optional Agent contracts.
-
-Every adapter is an independent crate with focused fault and boundary tests.
-See the [official plugin catalog](docs/plugins.md) for exact guarantees,
-limitations, mature dependencies, and the RocksDB assessment.
-
-## How live evolution works
-
-**Implementation status:** source-implemented as a partial terminal candidate;
-validation pending. Multiple focused profile gates have passed, but branch-wide
-verification, version-domain closure, and independent review must be rerun on
-one final frozen source generation before it can become a validated source
-candidate. Package and release evidence do not exist for this candidate.
-
-Application source can reference a reusable module with
-`latest_compatible` (the default) or pin one exact revision. `latest` is an
-authoring convenience, never a runtime pointer:
-
-1. Telic resolves the complete acyclic module dependency closure.
-2. It records every selected revision and seals them into a new immutable Plan.
-3. Publishing a compatible leaf revision relinks affected future parent Plans;
-   a newly reachable component, effect, wait, capability, or authority
-   requirement blocks automatic takeover and retains the prior head.
-4. Existing Runs and occurrences keep their original Plan; history is not
-   rewritten.
-5. New work can advance through shadow, deterministic canary, promotion, or
-   rollback decisions backed by immutable observations.
-
-When state must cross Plan versions, Telic derives a content-addressed proof
-from a coordinator-owned exact-domain preflight: the durable Continuation is
-ready, root-scoped, and framed, with no pending wait, pending/claimed/unknown
-outbox entry, nonterminal Effect, unresolved blocking obligation, active
-Attempt, active effect-dispatch claim lease, or open nested scope. The final CAS
-consumes that same exact-head receipt. A coordination lease owns only its
-coordination resource and fence; it grants no capability authorization. A
-pinned migration plugin supplies the transformed Artifact and evidence only
-after that proof matches durable authority. An explicit
-`restart_under_new_plan` authorization can instead start a distinct replacement
-Run under an exact Plan without reinterpreting old state.
-Shadow execution,
-metrics, deployment, and traffic movement are also replaceable plugins; Telic
-owns only their contracts, immutable receipts, and deterministic admission
-rules. TypeScript, Python, Rust, and Go expose the same
-`telic.evolution-control/1` transport commands without duplicating the Rust
-controller. Stateful live-evolution control changes use only `telic.engine/1`
-and return one complete receipt with the exact journal, submitted command, and
-original outcome. An exact retry returns that outcome while preserving the
-latest visible journal state; reusing an ID for different work fails before
-migration or shadow plugin I/O. Engine v4 and live-evolution checkpoint v4 have
-no compatibility fallback.
-
-## Five-minute source-checkout quick start
-
-Imagine a team evaluating hundreds of support cases through a model, Agent, or
-rules engine. The run is expensive and may last for hours. Halfway through:
-
-- a worker process crashes;
-- the team ships a better scoring policy;
-- a later policy change is incompatible with the running evaluation.
-
-Without durable, versioned execution, the team must choose between repeating
-expensive completed work, maintaining its own recovery database, or accepting
-results whose meaning changed halfway through the run.
-
-Telic keeps completed work, applies a compatible update only to work that has
-not started, and rejects an incompatible update before it changes the run. The
-API below describes the current unreleased source generation. Build that exact
-checkout instead of attributing it to an older registry version:
+No accounts, models, containers, or external databases needed:
 
 ```sh
 git clone https://github.com/telic-framework/telic.git
 cd telic
-cargo build -p telic-cli -p telic-test-adapter
-pnpm --dir sdk/typescript install --frozen-lockfile
-pnpm --dir sdk/typescript run build
-cat > quickstart.mjs <<'EOF'
-import { CliEngine, FlowBuilder } from "./sdk/typescript/dist/src/index.js";
-
-const candidate = new FlowBuilder("hello", {}, {})
-  .component(
-    "example.echo",
-    {},
-    {},
-    "telic.component-output/1",
-    { capability: "echo" },
-  )
-  .call("call.echo", "example.echo", { kind: "input" }, "message")
-  .finish({ kind: "binding", name: "message" });
-
-const plan = await new CliEngine("./target/debug/telic").seal(candidate);
-console.log(plan.plan_id);
-EOF
-node quickstart.mjs
+cargo build -p telic-cli
+./target/debug/telic demo
 ```
 
-The command prints the content-addressed Plan ID produced by the same-checkout
-Rust engine. Applications bind their own immutable process plugin and use
-`DurableEngine` for real
-`observe_clock`, `start`, `get`, `resume`, `takeover`, `signal`, `release`,
-`cancel`, and `evolve` calls; SDKs never reduce durable state locally.
-The local CLI executes registry, relink, rollout, observation, gate, pin, and
-restart evolution operations. Migration and shadow variants require a
-separately bound adapter/driver transport and fail closed when the local CLI has
-no such binding.
-
-The repository's larger evaluation demo runs real work, stops the worker after
-three results, upgrades the scoring policy, resumes the evaluation, and tries
-an unsafe update:
-
-Expected tour output after the example gate passes:
+Real output:
 
 ```text
-Telic: safely upgrade a running evaluation
+Telic demo: crash-reconcile (honest external effects)
 
-Scenario        Evaluate 12 support tickets while the scoring policy changes.
-Crash recovery  The worker stopped after 3 results; restart reused all 3.
-Safe upgrade    3 completed results kept the original policy;
-                9 future results used the update.
-Compatibility   An incompatible scoring update was blocked before it changed work.
-Outcome         12/12 finished without repeating completed evaluations.
+Scenario         Charge $49.00 for pro-plan; drop the gateway response after dispatch.
+1. call          pricing.quote -> $49.00 USD
+2. effect        billing.charge dispatched (intent sha256:...)
+   ! response    network response lost -> marked UNKNOWN (NOT blindly resent)
+3. reconcile     queried original intent -> ResolvedApplied (ch_demo_1)
+
+Naive retry      Would charge the card 2 times ($98.00).
+Telic result     Charges applied: 1 | Reconciliations: 1 | Settlement: settled
 ```
 
-What this gives an application:
+Also try:
+- `./target/debug/telic demo convergence` — independent oracle rejects a flawed attempt with **0 released mutations**, then verifies and commits on retry.
+- `./target/debug/telic init my-flow && ./target/debug/telic apply my-flow/telic.yaml` — scaffold and run a concise sugared `telic.yaml`.
+- `./target/debug/telic inspect --store sqlite --path ./state.sqlite3` — inspect persisted durable runs, occurrences, effects, and waits in a readable tree.
+- `cargo run -p telic-example-durable-evaluation-campaign -- demo` — crash recovery + live policy upgrade + incompatible update blocking.
 
-- **No repeat after a committed result.** A completed component occurrence is
-  replayed after restart, and terminal virtual work resumes from its retained
-  boundary. If a legacy component returned before its result CAS committed,
-  expiry-proven takeover creates a later fenced Attempt for the same semantic
-  occurrence and may repeat provider cost. Provider observations should use an
-  observational Effect or an integration-owned identified occurrence.
-- **Comparable historical results.** Every result keeps the exact program and
-  policy that produced it, so an upgrade cannot rewrite history.
-- **Safe changes during long-running work.** Compatible updates can serve new
-  work immediately; incompatible changes fail before silently taking over.
-- **Replaceable execution.** The evaluator can be a model gateway, Agent,
-  script, sandbox, or remote service without moving its internal loop into the
-  framework.
-- **Provider-neutral recovery.** The application is not coupled to a particular
-  queue, database, object store, or model provider.
+---
 
-The bundled evaluator is deterministic, so the tour needs no account, model,
-network service, or container.
+## Run your first flow in 15 lines
 
-The command prints the retained state directory. The
-[campaign guide](examples/durable-evaluation-campaign/README.md) expands each
-phase into individual commands, and its
-[adversarial review](examples/durable-evaluation-campaign/ADVERSARIAL_REVIEW.md)
-documents the crash and integrity boundaries.
+Telic's Layer 3 ergonomic facade (`defineFlow` + `LocalApp` + `EffectProfiles`)
+runs plain functions in **TypeScript, Python, Rust, or Go** directly against the
+Rust kernel — no boilerplate JSON Schemas, artifact kinds, or custom plugin
+binaries needed.
 
-To see how Telic avoids repeating an external action when the provider applies
-it but its response is lost, run:
-
-```sh
-cargo run -p telic-example-hello-world -- Ada --unknown-once
-```
-
-The example checks what happened to the original action instead of blindly
-sending it again.
-
-No published package or release tag carries this terminal source candidate.
-Published packages may therefore expose an older generation; check the
-registry's exact versioned API before embedding a published facade or CLI:
-
-```sh
-cargo search telic
-npm view telic version
-```
-
-## Development
-
-Contributors should first select the smallest conservative suite for their
-change:
-
-```sh
-python3 scripts/test_harness.py plan --base origin/main
-```
-
-Profile claims and release changes run every required SDK and semantic
-conformance family with:
-
-```sh
-./scripts/verify.sh
-```
-
-## Author a Flow
-
-A Flow declares contracts and semantic steps. It does not select a concrete
-provider. The following snippets target the same current source checkout built
-in the quick start above.
-
-This TypeScript example calls a repeatable abstract echo component, stages a
-mutating capture effect, and returns the component result:
+### TypeScript
 
 ```ts
-import { resolve } from "node:path";
-import {
-  CliEngine,
-  FlowBuilder,
-  processPlugin,
-  type EffectProfile,
-} from "./sdk/typescript/dist/src/index.js";
+import { defineFlow, EffectProfiles, LocalApp } from "./sdk/typescript/dist/src/index.js";
 
-const captureProfile: EffectProfile = {
-  mutation: "mutating",
-  dispatch: "on_scope_commit",
-  reconciliation: "queryable",
-  keyed_idempotency: true,
-  irreversible: false,
-};
+const checkout = defineFlow("checkout")
+  .call("step.quote", "pricing.quote", { kind: "input" }, "quote")
+  .effect("step.charge", "billing.charge", EffectProfiles.onCommit(),
+          { kind: "binding", name: "quote" }, "primary")
+  .finishBinding("quote");
 
-const candidate = new FlowBuilder("echo_and_capture", {}, {})
-  .component("test.echo", {}, {}, "telic.component-output/1", {})
-  .effectContract("test.capture", {}, {}, captureProfile, {})
-  .call("call.echo", "test.echo", { kind: "input" }, "echoed")
-  .effect(
-    "effect.capture",
-    "test.capture",
-    { kind: "binding", name: "echoed" },
-    "primary",
-  )
-  .finish({ kind: "binding", name: "echoed" });
+const app = new LocalApp({ executable: "./target/debug/telic" })
+  .component("pricing.quote", (order) => ({ ...order, total_cents: 4900 }))
+  .effect("billing.charge", {
+    execute: (quote, ctx) => gateway.charge(quote, ctx.intentId),
+    reconcile: (_quote, ctx) => gateway.lookup(ctx.intentId),
+  });
 
-const engine = new CliEngine("./target/debug/telic");
-const plan = await engine.seal(candidate);
-const result = await engine.run(
-  plan,
-  { message: "hello" },
-  processPlugin({
-    executable: "./target/debug/telic-test-adapter",
-    arguments: [],
-    environment: {
-      TELIC_TEST_EFFECT_LEDGER_PATH: resolve("quickstart-effect-ledger.sqlite3"),
-    },
-    working_directory: null,
-    runtime_closure: {
-      "test-adapter-runtime": `sha256:${"e".repeat(64)}`,
-    },
-    timeout_ms: 60_000,
-    message_limit: 8 * 1024 * 1024,
-    closure_limit: 64 * 1024 * 1024,
-  }),
-  "run:example",
-);
+const result = await app.run(checkout, { item: "pro-plan" });
 ```
 
-Each `runtime_closure` value is the lowercase SHA-256 identity of a frozen
-provider-owned closure descriptor. A platform or architecture label is mutable
-compatibility metadata and is rejected as execution authority.
+### Declarative `telic.yaml` (sugared `telic.manifest/1`)
 
-The Python, Rust, and Go SDKs expose the same concepts with idiomatic builders.
-All four SDKs send Plan Candidates to the Rust engine; none implements a second
-canonicalizer or state reducer.
+```yaml
+manifest_version: "telic.manifest/1"
+name: demo.convergence
+flow:
+  entry: verify_ledger
+  components: [{ id: state_machine.propose }, { id: oracle.verify }]
+  effects:    [{ id: state_machine.publish, profile: on_commit }]
+  definitions:
+    - id: verify_ledger
+      body:
+        steps:
+          - id: ledger_scope
+            op: scope
+            convergence: { max_attempts: 4, context_bind: attempt_ctx }
+            body:
+              steps:
+                - { id: propose, op: call, component: state_machine.propose, input: { attempt_ctx: $attempt_ctx }, bind: candidate }
+                - { id: publish, op: effect, effect: state_machine.publish, occurrence: ledger-publish, input: $candidate }
+              result: $candidate
+            criterion:
+              independent_binding: true
+              steps: [{ id: verify, op: call, component: oracle.verify, input: $input, bind: verdict }]
+              result: $verdict
+            bind: verified
+        result: $verified
+```
 
-Version `0.2.x` keeps all SDK sources in this repository. The Rust facade is
-published as `telic`, the CLI as `telic-cli`, and advanced profile/plugin
-crates retain their `telic-*` names. TypeScript is published as both `telic`
-and `@telic/sdk`. Public package publication is performed only by reviewed
-GitHub Actions release workflows; local development and verification never
-publish registry bytes.
+All four SDKs (Layer 1, Layer 2, Layer 3) and sugared `telic.yaml` compile to
+the **exact same frozen `telic.ir/1` Plan** and seal to the **exact same
+content-addressed `PlanId`**. See [docs/sdks.md](docs/sdks.md) for Python, Rust,
+and Go examples, durable SQLite runs (`app.runDurable`), and strict Layer 2
+schemas.
 
-## The programming model
+---
 
-The public model is intentionally small:
+## Four primitives
 
 ```text
 Flow -> Run -> Result
 
-Inside a Flow: call | wait | effect | scope
+Inside a Flow:  call | effect | wait | scope
 ```
 
-| Operation | Use it for |
-| --- | --- |
-| `call` | Repeatable, unclassified component computation. A Call whose response is lost before its result/outcome checkpoint may be invoked again. |
-| `wait` | Suspending for a signal, timer, or typed external input. |
-| `effect` | Performing an identified observation or world mutation with explicit ambiguity policy. Only eager observations may bind a result. |
-| `scope` | Grouping state/evidence decisions in one nested scope, controlling effect release, and optionally gating commit on a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
-
-A `Run` is the live handle. It can accumulate state, history, waits, and effect
-obligations before it produces a terminal `Result`.
-
-## Pass resources between Runs
-
-Resources are separate from Plans: a Plan describes what a program requires,
-while a Resource Handle describes a value and the evidence needed to retrieve
-or replay it. The trusted Rust Engine seals Resource Candidates just as it seals
-Plans, so every SDK receives the same location-independent `ResourceId`.
-
-```ts
-import { CliEngine, ResourceBuilder } from "./sdk/typescript/dist/src/index.js";
-
-const engine = new CliEngine("./target/debug/telic");
-
-const note = await engine.sealResource(
-  ResourceBuilder.text("reviewed input", { purpose: "next-run-input" }),
-);
-
-const dataset = await engine.sealResource(
-  ResourceBuilder.external(
-    "directory",
-    "application/vnd.example.dataset-directory",
-    {
-      kind: "content",
-      digest: "sha256:1595ab81c8146c8d835f06f95b40ecd7af852024b050f9a0400380cae8b1f37a",
-      size: 48291,
-    },
-    {
-      manifest_version: "telic.resource-manifest/1",
-      media_type: "application/vnd.telic.resource-manifest+jsonl",
-      // content_id("telic.resource-manifest/1", { root_digest, size,
-      // entry_count, media_type }); this is not a raw-byte SHA.
-      digest: "sha256:1595ab81c8146c8d835f06f95b40ecd7af852024b050f9a0400380cae8b1f37a",
-      size: 48291,
-      entry_count: 120,
-      root_digest: `sha256:${"4".repeat(64)}`,
-    },
-  ),
-);
-
-// A producer Run stores the sealed Resource Handle as one typed JSON Artifact.
-// The handoff pins that exact producer result; SDKs never derive this identity.
-const resourceArtifact = {
-  identity_version: "telic.artifact/1",
-  artifact_id: `sha256:${"0".repeat(64)}`,
-  kind: `telic.typed-json/sha256-${"1".repeat(64)}`,
-};
-
-const handoff = ResourceBuilder.handoff(
-  "transfer:analysis-input",
-  {
-    run_id: "run:prepare",
-    occurrence_id: `sha256:${"5".repeat(64)}`,
-    result: resourceArtifact,
-  },
-  "run:analyze",
-  "input.dataset",
-  resourceArtifact,
-);
-```
-
-`inline` and verified `content` Resources carry exact evidence independently of
-location; replay still requires retained inline bytes or a separate usable
-`telic.resource-locators/1` record. A descriptor admits at most 64 semantic
-annotations and 4 MiB of canonical JSON; one locator set admits at most 16
-locations and 256 KiB of canonical JSON. Public URLs are canonical ASCII
-HTTP(S) wires of at most 8,192 bytes, with uppercase non-redundant percent
-escapes.
-An immutable `version` requires its original resolver binding. A mutable `live`
-Resource is intentionally live-only and never advertised as exact replay.
-Public URLs must contain no credentials, query, or fragment; private object
-stores, remote drives, sandboxes, and signed URLs use opaque resolver plugins.
-Directory, collection, and snapshot adapters expose bounded cursor pages with
-Merkle inclusion proofs against the exact content manifest, and
-large object reads/writes are chunked rather than loaded into memory.
-Provider-side locator/proof metadata uses
-`telic.resource-catalog-record/1` with one protocol-owned 16 MiB canonical JSON
-limit that adapters enforce before materializing provider bytes.
-
-## How Telic handles failures
-
-| Situation | Telic behavior |
-| --- | --- |
-| A command is delivered twice | The same command ID and semantics return the original receipt. |
-| A command ID is reused for different work | The command is rejected. |
-| The Run changed after a UI or worker read it | The stale precondition returns a typed conflict and the current token. |
-| An old Attempt finishes after an epoch change | Its output is fenced and rejected. |
-| A signal or timer delivery is retried | The original activation receipt is retained; conflicting reuse fails. |
-| A scope aborts before effect release | Its unreleased mutating effects are cancelled. |
-| Dispatch starts but the response is lost | The effect becomes `unknown`. |
-| An unknown effect can be queried | The original effect is reconciled without creating a new intent. |
-| Required replay data has been removed | Replay availability is downgraded instead of silently regenerating data. |
-
-## Effects are not ordinary retries
-
-An external operation has three independent states:
-
-```text
-control:        admitted -> prepared -> release_authorized -> dispatch_started
-world outcome:  unobserved | applied | not_applied | unknown
-reconciliation: not_required | pending | resolved | governance_required
-```
-
-If a network timeout happens after dispatch, Telic does not know whether the
-external world changed. Retrying as a new operation could duplicate a payment,
-message, deployment, or tool action. Telic therefore records `unknown` and
-keeps reconciliation attached to the original effect identity.
-
-When a scope commits, it commits the internal decision and transfers unresolved
-world actions into effect obligations. It does not pretend those actions are
-already settled. Every admitted effect, including an observational effect that
-creates no blocking obligation, must reach an authoritative terminal outcome
-before the Run can complete.
-
-## Plans stay portable
-
-Telic separates program meaning from concrete realization:
-
-```text
-Plan                              Binding and plugin
---------------------------------  ---------------------------------
-stable sites and operation IDs    implementation identity
-input/output schemas              implementation revision
-effect safety properties          credentials and endpoints
-scope and result structure        worker and deployment topology
-```
-
-A Binding Context supplies defaults for future occurrences. An admitted
-Attempt or Effect keeps its original occurrence binding even when defaults
-change. This makes worker upgrades, canaries, and provider migration possible
-without rewriting history.
-
-Plans should name abstract operations such as `document.read` or
-`notification.send`. Concrete databases, buckets, queues, model vendors,
-credentials, and network endpoints belong behind plugins or runtime substrate
-interfaces.
-
-## Architecture at a glance
-
-```mermaid
-flowchart TB
-    SDK["TypeScript / Python / Rust / Go"]
-    PLAN["Frozen Plan Candidate"]
-    CORE["Small Rust semantic kernel"]
-    STATE["Plans · Events · Artifacts"]
-    VIEW["Rebuildable Run projection"]
-    RUNTIME["Runtime and PluginHost"]
-    WORLD["Concrete components and effects"]
-
-    SDK --> PLAN --> CORE --> STATE --> VIEW --> RUNTIME --> WORLD
-```
-
-Only `telic-core` owns canonical identity, command admission, transition laws,
-and replay. It performs no network, filesystem, clock, random, model, tool,
-queue, or database I/O.
-
-The framework has three canonical authorities:
-
-1. immutable, content-addressed Plans;
-2. admitted causal Events;
-3. immutable typed Artifacts.
-
-Current Run state, ready-work queues, graphs, indexes, and attention views are
-rebuildable projections rather than competing sources of truth.
-
-See [Architecture](docs/architecture.md) and the
-[Semantic specification](docs/specification.md) for the detailed design.
-
-## SDK and tooling support
-
-Every `Source-implemented; validation pending` row describes code in this exact
-checkout, not a released, operator-migrated, deployed, or production surface.
-Promotion requires the frozen-tree gates in
-[Conformance](docs/conformance.md#status-ladder), followed independently by the
-applicable release and operator receipts.
-
-| Surface | Status | Notes |
+| Primitive | Everyday example | Failure behavior |
 | --- | --- | --- |
-| Rust SDK | Source-implemented; validation pending | Native builder, typed contracts, and `Engine` trait. |
-| TypeScript SDK | Source-implemented; validation pending | Builder and CLI-backed engine client. |
-| Python SDK | Source-implemented; validation pending | Dependency-light builder and engine client. |
-| Go SDK | Source-implemented; validation pending | Builder and engine client. |
-| Cross-Run Resources | Source-implemented; validation pending | Four SDK builders, Rust sealing, bounded resolver/store interfaces, keyed handoff authority with per-target indexes, atomic input activation, and official filesystem/object-store adapters. |
-| Durable execution control | Partial terminal candidate; validation pending | Four-language issued-Clock observation with current-head claim admission and historical replay, start, resume, explicit takeover, wait admission, effect release, cancellation, Run query, and domain query commands admitted by Rust. |
-| Durable wait activation | Partial terminal candidate; validation pending | Identified signal/timer records, bounded parked indexes, persistent HTTP/timer sources, exact acknowledgement-loss replay, and reopen-safe epoch advance. |
-| Durable effect policies | Partial terminal candidate; validation pending | Nested commit gates, eager observation binding, explicit caller release, Run-local outbox authority, Core-bound paged failure/cancellation, and ambiguity reconciliation. |
-| Large virtual work | Partial terminal candidate; validation pending | Bounded materialization, weighted fairness, verified cursor migration, certified cold compaction/partial rehydration, fenced multi-worker recovery, durable checkpoints, and four SDK controls. |
-| Virtual work control | Partial terminal candidate; validation pending | Binding-pinned attempts, work/lease fencing, explicit recovery, closed dispositions, and four SDK transport interfaces. |
-| Live evolution | Partial terminal candidate; validation pending | Unified definition/DAG/rollout authority, compatible transitive relinking, complete `telic.engine/1` receipts, normalized `EvolutionCurrent` plus keyed StateRoot families, current-head historical replay, durable occurrence pins, content-backed safe-point migration and shadow evidence, canary gates, and rollback. |
-| Agent interaction plugin | Optional source implementation; validation pending | Fresh-only identified host dispatch, head/count-pinned Context history, input/workspace coupling, capacity-safe staged/external streams, and real process-death fault matrices. |
-| Process plugin protocol | Source-implemented; validation pending | JSON request/response reference transport. |
-| JSON Schema contracts | Source-implemented; validation pending | Draft 2020-12 Plan and protocol schemas. |
-| MLIR workbench | Partial source implementation | Generic-operation syntax and MLIR 22 smoke validation. |
+| `call` | Quote a price, call an LLM, transform data | Repeatable computation; safe to run again if its reply is lost before checkpoint. |
+| `effect` | Charge a card, deploy code, send a message | External action with an explicit policy (`onCommit`, `readOnly`, `requiresApproval`). Lost replies become `unknown` and reconcile instead of resending. |
+| `wait` | Human approval, webhook, logical timer | Durable suspension until an identified activation arrives. |
+| `scope` | Verify an AI patch before pushing | Groups steps, holds `on_scope_commit` effects until commit, and optionally requires a pure `criterion` and bounded `convergence` (`1..=32` attempts). |
 
-The process protocol is intentionally simple and useful for local integration.
-It is not the only possible deployment transport. Future WIT or network
-transports can implement the same `PluginHost` behavior.
+---
 
-Public packages and release artifacts are produced only by GitHub Actions after
-repository verification and staged-byte inspection. npm packages use trusted
-publishing and provenance; local development commands never publish releases.
+## Naive retries vs. Telic
 
-## Capabilities and limits
+| What goes wrong | Naive retry loop | Telic |
+| --- | --- | --- |
+| Payment/API times out after sending | Retries and executes twice | Marks `unknown` and reconciles the original `intent_id` |
+| AI agent proposes a broken patch | Executes or pushes anyway | Aborts scope with 0 released mutations and retries with counterexamples |
+| Worker crashes halfway through | Repeats expensive completed steps | Resumes from durable state and reuses finished results |
+| Old worker finishes after takeover | Overwrites newer decisions | Stale execution fence rejects late output |
+| Code upgrades mid-run | Quietly reinterprets earlier work | Completed work keeps its original Plan; incompatible changes fail closed |
 
-The current source candidate provides:
+---
 
-- **Exact semantic execution:** sealed Plans, canonical identities, typed
-  idempotent Commands, causal replay, fenced attempts and effects, and explicit
-  reconciliation of ambiguous outcomes.
-- **Durable single-domain execution:** one small CAS head over an immutable typed
-  StateRoot object graph, bounded active-state reopen plus exact historical
-  lookup, explicit receipt-backed cold reclamation, multi-Run state, complete
-  Continuations, waits, outbox records, component occurrences, compaction,
-  four-language controls, and process-death recovery across every Run CAS.
-- **Large virtual work:** bounded materialization, deterministic fairness,
-  portable snapshots, verified region changes, cold-history archival, and
-  fenced worker leases.
-- **Live evolution:** immutable Plan DAGs, latest-compatible reusable-module
-  linking, future-only rollout, safe-point migration, shadow evidence, and
-  deterministic promotion or rollback.
+## Learn at your own pace
 
-Provider-neutral Resource and Agent interfaces, official adapters, and the
-TypeScript, Python, Rust, and Go SDKs sit above these semantics. Agent Loops,
-model behavior, infrastructure topology, and provider policy remain outside the
-framework core.
+- **Level 1 (5 min):** [Docs site](https://telic-seven.vercel.app/docs/quick-start) · [SDKs & LocalApp](docs/sdks.md) · [CLI & manifest reference](docs/cli-and-manifest-reference.md)
+- **Level 2 (30 min):** [Culmination & `telic.yaml`](docs/culmination-and-manifest.md) · [Oracle verification & calibration](docs/oracle-and-calibration.md) · [Official plugins](docs/plugins.md) · [Examples](examples/durable-evaluation-campaign/README.md)
+- **Level 3 (Deep dive):** [Core concepts](docs/concepts.md) · [Architecture](docs/architecture.md) · [Durable execution](docs/durable-execution.md) · [Live evolution](docs/live-evolution.md) · [Formal verification (Z3)](docs/formal-verification.md) · [Semantic specification](docs/specification.md)
 
-Telic does not claim distributed consensus or failover, strong multi-tenant
-isolation, provider-level exactly-once behavior, certification of every
-third-party provider configuration, or a complete MLIR dialect and lowering
-pipeline. Exact replay requires retained command/admission/Event closure and
-Artifacts; exact execution
-replay additionally requires a durably completed component occurrence outcome.
-Legacy component Call is not a provider exactly-once primitive: response loss
-before that result/outcome checkpoint is duplicate-possible. Use an
-observational eager Effect for a provider result that needs durable ambiguity
-handling, a mutating Effect for external changes, or the Agent plugin's
-identified host occurrence for Agent-domain work.
+## What Telic does not claim
 
-See [Conformance](docs/conformance.md) for precise behavioral claims and
-[Roadmap](docs/roadmap.md) for the implementation sequence.
+Telic is not a distributed consensus system, does not provide replica failover,
+and is not an untrusted-code isolation boundary (see [docs/conformance.md](docs/conformance.md)).
+It is also not the right layer for a short, stateless request/response handler.
 
-## Repository layout
+## Development & verification
 
-```text
-crates/telic-core      trusted Rust semantic kernel
-crates/telic-manifest  declarative `telic.manifest/1` compiler (`telic apply`)
-crates/telic-durable-protocol closed Clock, Continuation, claim, and wait contracts
-crates/telic-profile-protocol shared typed profile wire authority
-crates/telic-durable   provider-neutral persistence and recovery contracts
-crates/telic-evolution provider-neutral Plan DAG and rollout semantics
-crates/telic-runtime   embedded interpreter and plugin host
-crates/telic-resource  provider-neutral Resource Handles and Run handoffs
-crates/telic-sdk       native Rust facade, published as the `telic` crate
-crates/telic-virtual   provider-neutral bounded virtual-work scheduler
-crates/telic-cli       command-line and JSON engine boundary
-sdk/typescript          TypeScript SDK
-sdk/python              Python SDK
-sdk/go                  Go SDK
-schemas                 frozen JSON Schema contracts
-compiler/mlir           optional, partial MLIR workbench
-examples/hello-world    code-first Flow, Embedded runtime, and example plugin
-examples/durable-evaluation-campaign durable recovery/evolution user path
-examples/oracle-verification oracle-gated culmination manifest example
-examples/verifiable-coding-agent multi-attempt coding agent with independent oracle
-examples/self-hosting-telic Telic verifying kernel changes via culmination & SMT gates
-examples/live-worktree-self-hosting external subprocess plugins + Git worktree command gate
-formal                  SMT-LIB2 inductive safety proofs and calibration check
-packages                reusable standard packages (oracle, coding-agent)
-plugins                 replaceable infrastructure and integration adapters
-tests                   shared fixtures and conformance assets
-docs                    specification, architecture, and decisions
-scripts                 complete repository verification
+```sh
+python3 scripts/test_harness.py plan --base origin/main
+./scripts/verify.sh
 ```
-
-## Learn more
-
-### Concepts & onboarding
-
-- [Core concepts](docs/concepts.md) — mental model for `Flow -> Run -> Result`,
-  VEC, honest `unknown` effects, execution bindings, culmination, and live evolution.
-- [Glossary](docs/glossary.md) — canonical definitions for Telic's normative vocabulary.
-- [Architecture](docs/architecture.md) — trust boundary, compiler/runtime split,
-  plugins, and durable storage interfaces.
-- [Research landscape](docs/research-landscape.md) — similarities and deliberate
-  differences from maintained execution systems and standards.
-
-### Integration & verification guides
-
-- [Durable execution & crash recovery](docs/durable-execution.md) — `StateRoot`
-  CAS, issued logical Clock claims, explicit takeover, waits, outbox policies,
-  and large virtual work.
-- [Live evolution & safe upgrades](docs/live-evolution.md) — `latest_compatible`
-  transitive relinking, no-widening admission, shadow/canary rollout, and
-  quiescence-gated migration.
-- [SDKs and multi-language integration](docs/sdks.md) — Rust, TypeScript,
-  Python, and Go authoring, `DurableEngine`, and cross-language capability parity.
-- [Culmination & `telic.manifest/1`](docs/culmination-and-manifest.md) —
-  verified scopes, bounded convergence, `telic apply`, and standard packages.
-- [Oracle verification & calibration](docs/oracle-and-calibration.md) —
-  `telic-oracle` laws, delta shrinking, `min_reach`, and calibration mutant gates.
-- [Building & binding plugins](docs/building-plugins.md) — implementing and
-  binding external `telic.plugin/1` subprocess providers.
-- [Official plugins](docs/plugins.md) — day-one adapters and provider boundaries.
-- [Formal verification](docs/formal-verification.md) — Z3 SMT-LIB2 inductive
-  proofs, negative calibration check, and executable bisimulation refinement.
-- [Self-hosting Telic](docs/self-hosting.md) — verifying Telic kernel changes
-  through independent culmination and formal gates.
-- [Operations & single-domain setup](docs/operations-and-deployment.md) —
-  SQLite/DirectoryStore configuration, Clock persistence, activation drivers,
-  offline compaction, and OTLP observability.
-- [Troubleshooting & diagnostics](docs/troubleshooting.md) — `EngineFailure`
-  categories, retry dispositions, `unknown_world_outcome` reconciliation, and
-  `telic apply` failure recovery.
-
-### Normative reference & governance
-
-- [Semantic specification](docs/specification.md) — canonical objects,
-  Commands, scopes, culmination, effects, bindings, and replay.
-- [CLI & manifest reference](docs/cli-and-manifest-reference.md) — exact `telic`
-  subcommands, `telic.engine/1` envelopes, `telic.manifest/1`, and `telic.apply-report/1`.
-- [Version contracts & compatibility](docs/version-contracts.md) — exact-reject
-  protocol domains, SemVer package imports, and migration runbooks (generated full
-  table in [Version domains](docs/version-domains.md)).
-- [Conformance](docs/conformance.md) — source-candidate profile status,
-  promotion gates, and fault-oriented test cases.
-- [Roadmap](docs/roadmap.md) — durable execution, agent integration, large
-  virtual work, live evolution, isolation, and formalization.
-- [Testing](docs/testing.md) — independent evidence topology and harness routing.
-- [Documentation architecture & contributing](docs/contributing-docs.md) — page
-  types, status labeling, single-source site rendering, and doc gates.
-- [Releasing](docs/releasing.md) — immutable npm and crates.io publication.
-- [ADR 0001](docs/decisions/0001-small-rust-kernel.md) ·
-  [ADR 0002](docs/decisions/0002-mlir-outside-core.md) ·
-  [ADR 0003](docs/decisions/0003-provider-neutral-profile-crates.md) ·
-  [ADR 0004](docs/decisions/0004-use-mature-mechanisms-below-semantics.md) —
-  foundational architecture decisions.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the nearest `AGENTS.md` before making
-changes. A semantic change must update its version-domain decision,
-specification, schemas, conformance tests, and affected SDK fixtures together.
-
-Report security issues through the private process in
-[SECURITY.md](SECURITY.md).
 
 ## License
 
-Licensed under either the Apache License, Version 2.0 or the MIT License, at your
-option.
+Dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT) at your option.
