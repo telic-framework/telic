@@ -4,7 +4,7 @@
     "generation": "source-0.1.0-unreleased-generation-1",
     "workspace_version": "0.1.0",
     "state": "source",
-    "source_snapshot_digest": "sha256:6c48e210d404446cb058a3b434b957576e3187cb0a999adcc630b1ca5e9e106d",
+    "source_snapshot_digest": "sha256:c5688ad1ac441e14443ba110f794c2677ef2b790333dd186d1d6bb8ed01bdf93",
     "baseline_source_snapshot_digest": "sha256:a0cb9d71636c83d44bc1d1b1aa08e691aa840d80df14f55b424d53499ee04395",
     "predecessor_registry_digest": null,
     "predecessor_source_snapshot_digest": null,
@@ -8880,9 +8880,11 @@
         "sdk/go/telic.go",
         "sdk/go/typed.go",
         "sdk/python/src/telic/__init__.py",
+        "sdk/python/src/telic/simple.py",
         "sdk/python/src/telic/typed.py",
         "sdk/python/src/telic/types.py",
-        "sdk/typescript/src/index.ts"
+        "sdk/typescript/src/index.ts",
+        "sdk/typescript/src/simple.ts"
       ],
       "defined_at_source_snapshot_digest": null
     },
@@ -11650,10 +11652,16 @@
       "kind": "wire",
       "owner": "telic-runtime",
       "writers": [
+        "sdk-go",
+        "sdk-python",
+        "sdk-typescript",
         "telic-runtime"
       ],
       "readers": [
         "schema-governance",
+        "sdk-go",
+        "sdk-python",
+        "sdk-typescript",
         "telic-cli",
         "telic-runtime"
       ],
@@ -11679,6 +11687,9 @@
         ],
         "packages": [
           "schema-governance",
+          "sdk-go",
+          "sdk-python",
+          "sdk-typescript",
           "telic-cli",
           "telic-executor-process",
           "telic-runtime"
@@ -11705,7 +11716,10 @@
       "literal_locations": [
         "crates/telic-runtime/src/plugin.rs",
         "schemas/plugin-protocol.schema.json",
-        "scripts/validate_schemas.py"
+        "scripts/validate_schemas.py",
+        "sdk/go/simple.go",
+        "sdk/python/src/telic/simple.py",
+        "sdk/typescript/src/simple.ts"
       ],
       "defined_at_source_snapshot_digest": null
     },
