@@ -2,6 +2,7 @@
 
 mod builder;
 mod client;
+mod simple;
 mod typed;
 
 pub use builder::FlowBuilder;
@@ -111,6 +112,10 @@ pub use telic_virtual::{
 };
 #[cfg(feature = "schemars")]
 pub use typed::schema_for_type;
+pub use simple::{
+    LocalApp, SimpleEffectOutcome, SimpleFlow, SimpleReconcileOutcome, effect_on_commit,
+    effect_on_commit_irreversible, effect_read_only, effect_requires_approval,
+};
 pub use typed::{
     Binding, ComponentKey, EffectKey, JsonCodec, TypedCodec, TypedDecoder, TypedDurableBoundary,
     TypedEncoder, TypedExecutionOutcome, TypedExecutionResult, TypedFlowBuilder, TypedPlan,

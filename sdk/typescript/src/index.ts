@@ -7317,3 +7317,4 @@ export function parseArtifactJson(record: ArtifactRecord): Json {
 }
 
 export * from "./typed.js";
+export * from "./simple.js";
