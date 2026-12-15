@@ -4,7 +4,7 @@
     "generation": "source-0.1.0-unreleased-generation-1",
     "workspace_version": "0.1.0",
     "state": "source",
-    "source_snapshot_digest": "sha256:9e7178286f69b8e7210932cb93eb66cd11852f384cb170d2467c76390fe755ae",
+    "source_snapshot_digest": "sha256:0f312af85df617cc33ed6ecb9b7a3038a36c82d478456f5d8f7d015ce42e4ee3",
     "baseline_source_snapshot_digest": "sha256:a0cb9d71636c83d44bc1d1b1aa08e691aa840d80df14f55b424d53499ee04395",
     "predecessor_registry_digest": null,
     "predecessor_source_snapshot_digest": null,
@@ -2451,7 +2451,7 @@
         {
           "path": "schemas/manifest.schema.json",
           "id": "https://telic-framework.org/schemas/manifest.schema.json",
-          "canonical_digest": "sha256:33dc075cfe56694b998dae4d5cf5c138820eea93f98a427311753a84e9fd0656",
+          "canonical_digest": "sha256:c9d4e17bd01a135349e49d0f89575455cd5ced8d838da30bf091108f506ad404",
           "root": false,
           "fragment": "#/$defs/apply_report"
         }
@@ -10764,7 +10764,7 @@
         {
           "path": "schemas/manifest.schema.json",
           "id": "https://telic-framework.org/schemas/manifest.schema.json",
-          "canonical_digest": "sha256:33dc075cfe56694b998dae4d5cf5c138820eea93f98a427311753a84e9fd0656",
+          "canonical_digest": "sha256:c9d4e17bd01a135349e49d0f89575455cd5ced8d838da30bf091108f506ad404",
           "root": true
         }
       ],
@@ -11305,7 +11305,7 @@
         {
           "path": "schemas/manifest.schema.json",
           "id": "https://telic-framework.org/schemas/manifest.schema.json",
-          "canonical_digest": "sha256:33dc075cfe56694b998dae4d5cf5c138820eea93f98a427311753a84e9fd0656",
+          "canonical_digest": "sha256:c9d4e17bd01a135349e49d0f89575455cd5ced8d838da30bf091108f506ad404",
           "root": false,
           "fragment": "#/$defs/package"
         }

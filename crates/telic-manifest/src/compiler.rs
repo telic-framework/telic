@@ -37,7 +37,11 @@ pub fn compile_manifest(path: &Path, package_dirs: &[PathBuf]) -> ManifestResult
     let desugared = desugar_manifest_value(raw_value)?;
     let manifest: Manifest = serde_json::from_value(desugared)
         .map_err(|err| ManifestError::Validation(format!("invalid manifest structure: {err}")))?;
-    compile_manifest_value(manifest, path.parent(), package_dirs)
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| Some(Path::new(".")));
+    compile_manifest_value(manifest, parent, package_dirs)
 }
 
 /// Compile an already-deserialized [`Manifest`] against optional search directories.
@@ -58,11 +62,12 @@ pub fn compile_manifest_value(
         )));
     }
 
-    let search_dirs = build_package_search_dirs(manifest_dir, package_dirs);
+    let resolved_manifest_dir = resolve_manifest_dir(manifest_dir);
+    let search_dirs = build_package_search_dirs(resolved_manifest_dir.as_deref(), package_dirs);
 
-    let mut components: BTreeMap<String, ComponentContract> = BTreeMap::new();
-    let mut effects: BTreeMap<String, EffectContract> = BTreeMap::new();
-    let mut definitions: BTreeMap<String, ManifestDefinition> = BTreeMap::new();
+    let mut imported_components: BTreeMap<String, ComponentContract> = BTreeMap::new();
+    let mut imported_effects: BTreeMap<String, EffectContract> = BTreeMap::new();
+    let mut imported_definitions: BTreeMap<String, ManifestDefinition> = BTreeMap::new();
     let mut default_providers: Vec<ManifestProvider> = Vec::new();
     let mut resolved_imports = Vec::new();
 
@@ -71,26 +76,121 @@ pub fn compile_manifest_value(
         resolved_imports.push(pkg.package_id.clone());
 
         for comp in pkg.exports.components {
-            insert_unique_component(&mut components, comp)?;
+            insert_unique_component(&mut imported_components, comp)?;
         }
         for eff in pkg.exports.effects {
-            insert_unique_effect(&mut effects, eff)?;
+            insert_unique_effect(&mut imported_effects, eff)?;
         }
         for def in pkg.exports.definitions {
-            insert_unique_definition(&mut definitions, def)?;
+            insert_unique_definition(&mut imported_definitions, def)?;
         }
         default_providers.extend(pkg.exports.default_providers);
     }
 
+    let mut local_components: BTreeMap<String, ComponentContract> = BTreeMap::new();
+    let mut local_effects: BTreeMap<String, EffectContract> = BTreeMap::new();
+    let mut local_definitions: BTreeMap<String, ManifestDefinition> = BTreeMap::new();
+
     for comp in manifest.flow.components {
-        insert_unique_component(&mut components, comp)?;
+        if let Some(existing) = imported_components.get(&comp.id)
+            && existing != &comp
+        {
+            return Err(ManifestError::Validation(format!(
+                "conflicting duplicate component contract {:?}",
+                comp.id
+            )));
+        }
+        insert_unique_component(&mut local_components, comp)?;
     }
     for eff in manifest.flow.effects {
-        insert_unique_effect(&mut effects, eff)?;
+        if let Some(existing) = imported_effects.get(&eff.id)
+            && existing != &eff
+        {
+            return Err(ManifestError::Validation(format!(
+                "conflicting duplicate effect contract {:?}",
+                eff.id
+            )));
+        }
+        insert_unique_effect(&mut local_effects, eff)?;
     }
     for def in manifest.flow.definitions {
-        insert_unique_definition(&mut definitions, def)?;
+        if imported_definitions.contains_key(&def.id) {
+            return Err(ManifestError::Validation(format!(
+                "duplicate definition ID {:?}",
+                def.id
+            )));
+        }
+        insert_unique_definition(&mut local_definitions, def)?;
     }
+
+    // Validate that every explicit provider binding only names known (local or imported) contracts,
+    // so typos in `bindings.providers` always fail closed.
+    for provider in &manifest.bindings.providers {
+        for comp_id in &provider.components {
+            if !local_components.contains_key(comp_id) && !imported_components.contains_key(comp_id)
+            {
+                return Err(ManifestError::Validation(format!(
+                    "provider {:?} binds unknown component contract {comp_id:?}",
+                    provider.provider_id
+                )));
+            }
+        }
+        for eff_id in &provider.effects {
+            if !local_effects.contains_key(eff_id) && !imported_effects.contains_key(eff_id) {
+                return Err(ManifestError::Validation(format!(
+                    "provider {:?} binds unknown effect contract {eff_id:?}",
+                    provider.provider_id
+                )));
+            }
+        }
+    }
+
+    let explicitly_bound_components: BTreeSet<String> = manifest
+        .bindings
+        .providers
+        .iter()
+        .flat_map(|p| p.components.iter().cloned())
+        .collect();
+    let explicitly_bound_effects: BTreeSet<String> = manifest
+        .bindings
+        .providers
+        .iter()
+        .flat_map(|p| p.effects.iter().cloned())
+        .collect();
+
+    // Collect component, effect, and imported definition names transitively referenced by `flow`.
+    let (referenced_components, referenced_effects, reachable_imported_defs) =
+        collect_flow_references(
+            &manifest.flow.entry,
+            &local_definitions,
+            &imported_definitions,
+        );
+
+    // Retain all locally declared contracts/definitions, plus imported ones that are either
+    // referenced in `flow` or explicitly bound in `bindings.providers`.
+    let mut components: BTreeMap<String, ComponentContract> = local_components;
+    for (id, comp) in imported_components {
+        if referenced_components.contains(&id) || explicitly_bound_components.contains(&id) {
+            components.entry(id).or_insert(comp);
+        }
+    }
+
+    let mut effects: BTreeMap<String, EffectContract> = local_effects;
+    for (id, eff) in imported_effects {
+        if referenced_effects.contains(&id) || explicitly_bound_effects.contains(&id) {
+            effects.entry(id).or_insert(eff);
+        }
+    }
+
+    let mut definitions: BTreeMap<String, ManifestDefinition> = local_definitions;
+    for (id, def) in imported_definitions {
+        if reachable_imported_defs.contains(&id) {
+            definitions.insert(id, def);
+        }
+    }
+
+    let retained_component_ids: BTreeSet<String> = components.keys().cloned().collect();
+    let retained_effect_ids: BTreeSet<String> = effects.keys().cloned().collect();
 
     // Lower manifest definitions to telic_core::Definition, lifting any inline Scope criteria
     // deterministically to `<scope_site_id>.criterion` while preserving all site_ids 1:1.
@@ -135,16 +235,8 @@ pub fn compile_manifest_value(
     let sealed_plan = seal_plan(candidate)?;
 
     // Merge explicit providers with imported default providers (only adding defaults whose
-    // operations are not already bound by an explicit provider).
+    // retained operations are not already bound by an explicit provider).
     let mut providers = manifest.bindings.providers;
-    let bound_components: BTreeSet<String> = providers
-        .iter()
-        .flat_map(|p| p.components.iter().cloned())
-        .collect();
-    let bound_effects: BTreeSet<String> = providers
-        .iter()
-        .flat_map(|p| p.effects.iter().cloned())
-        .collect();
     let existing_provider_ids: BTreeSet<String> =
         providers.iter().map(|p| p.provider_id.clone()).collect();
 
@@ -152,12 +244,12 @@ pub fn compile_manifest_value(
         if existing_provider_ids.contains(&default_provider.provider_id) {
             continue;
         }
-        default_provider
-            .components
-            .retain(|c| !bound_components.contains(c));
+        default_provider.components.retain(|c| {
+            !explicitly_bound_components.contains(c) && retained_component_ids.contains(c)
+        });
         default_provider
             .effects
-            .retain(|e| !bound_effects.contains(e));
+            .retain(|e| !explicitly_bound_effects.contains(e) && retained_effect_ids.contains(e));
         if !default_provider.components.is_empty() || !default_provider.effects.is_empty() {
             providers.push(default_provider);
         }
@@ -167,7 +259,7 @@ pub fn compile_manifest_value(
         binding,
         builtins: provider_builtins,
         execs: provider_execs,
-    } = build_execution_binding(&providers, manifest_dir)?;
+    } = build_execution_binding(&providers, resolved_manifest_dir.as_deref())?;
     binding.admit_plan(&sealed_plan)?;
     let binding_digest = binding.artifact_ref()?.artifact_id;
 
@@ -182,6 +274,103 @@ pub fn compile_manifest_value(
         provider_builtins,
         provider_execs,
     })
+}
+
+fn resolve_manifest_dir(manifest_dir: Option<&Path>) -> Option<PathBuf> {
+    let raw = manifest_dir?;
+    let non_empty = if raw.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        raw
+    };
+    if let Ok(canon) = std::fs::canonicalize(non_empty) {
+        return Some(canon);
+    }
+    if non_empty.is_absolute() {
+        Some(non_empty.to_path_buf())
+    } else {
+        std::env::current_dir()
+            .ok()
+            .map(|cwd| cwd.join(non_empty))
+            .or_else(|| Some(non_empty.to_path_buf()))
+    }
+}
+
+fn collect_flow_references(
+    entry: &str,
+    local_definitions: &BTreeMap<String, ManifestDefinition>,
+    imported_definitions: &BTreeMap<String, ManifestDefinition>,
+) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
+    let mut components = BTreeSet::new();
+    let mut effects = BTreeSet::new();
+    let mut reachable_imported_defs = BTreeSet::new();
+    let mut visited_defs = BTreeSet::new();
+    let mut worklist: Vec<String> = Vec::new();
+
+    worklist.push(entry.to_owned());
+    for id in local_definitions.keys() {
+        worklist.push(id.clone());
+    }
+
+    while let Some(def_id) = worklist.pop() {
+        if !visited_defs.insert(def_id.clone()) {
+            continue;
+        }
+        if let Some(def) = local_definitions.get(&def_id) {
+            collect_steps_references(
+                &def.body.steps,
+                &mut components,
+                &mut effects,
+                &mut worklist,
+            );
+        } else if let Some(def) = imported_definitions.get(&def_id) {
+            reachable_imported_defs.insert(def_id);
+            collect_steps_references(
+                &def.body.steps,
+                &mut components,
+                &mut effects,
+                &mut worklist,
+            );
+        }
+    }
+
+    (components, effects, reachable_imported_defs)
+}
+
+fn collect_steps_references(
+    steps: &[ManifestStep],
+    components: &mut BTreeSet<String>,
+    effects: &mut BTreeSet<String>,
+    def_worklist: &mut Vec<String>,
+) {
+    for step in steps {
+        match &step.operation {
+            ManifestOperation::Call { component, .. } => {
+                components.insert(component.clone());
+            }
+            ManifestOperation::Invoke { definition, .. } => {
+                def_worklist.push(definition.clone());
+            }
+            ManifestOperation::Wait { .. } => {}
+            ManifestOperation::Effect { effect, .. } => {
+                effects.insert(effect.clone());
+            }
+            ManifestOperation::Scope {
+                body, criterion, ..
+            } => {
+                collect_steps_references(&body.steps, components, effects, def_worklist);
+                match criterion {
+                    Some(ManifestScopeCriterion::Reference { definition, .. }) => {
+                        def_worklist.push(definition.clone());
+                    }
+                    Some(ManifestScopeCriterion::Inline { steps, .. }) => {
+                        collect_steps_references(steps, components, effects, def_worklist);
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
 }
 
 fn build_package_search_dirs(manifest_dir: Option<&Path>, explicit: &[PathBuf]) -> Vec<PathBuf> {
@@ -557,6 +746,29 @@ fn ensure_schema_dialect(mut schema: Value) -> Value {
 }
 
 const DEFAULT_SUBPROCESS_TIMEOUT_MS: u64 = 60_000;
+const MANIFEST_DIR_TOKEN: &str = "${MANIFEST_DIR}";
+
+fn expand_manifest_dir_token(
+    raw: &str,
+    provider_id: &str,
+    manifest_dir: Option<&Path>,
+) -> ManifestResult<String> {
+    if !raw.contains(MANIFEST_DIR_TOKEN) {
+        return Ok(raw.to_owned());
+    }
+    let dir = manifest_dir.ok_or_else(|| {
+        ManifestError::Validation(format!(
+            "provider {provider_id:?} uses {MANIFEST_DIR_TOKEN}, which requires compiling from a manifest directory"
+        ))
+    })?;
+    let dir_str = dir.to_str().ok_or_else(|| {
+        ManifestError::Validation(format!(
+            "manifest directory {} is not valid UTF-8 for {MANIFEST_DIR_TOKEN} expansion",
+            dir.display()
+        ))
+    })?;
+    Ok(raw.replace(MANIFEST_DIR_TOKEN, dir_str))
+}
 
 struct BuiltProviders {
     binding: ExecutionBinding,
@@ -652,22 +864,42 @@ fn build_execution_binding(
         if let Some(builtin) = &provider.builtin {
             builtins.insert(provider.provider_id.clone(), builtin.clone());
         } else if !provider.command.is_empty() {
-            let resolved_cwd = provider.cwd.as_ref().map(|raw_cwd| {
-                let p = Path::new(raw_cwd);
-                if p.is_absolute() {
-                    raw_cwd.clone()
-                } else if let Some(dir) = manifest_dir {
-                    dir.join(p).display().to_string()
-                } else {
-                    raw_cwd.clone()
+            let mut expanded_command = Vec::with_capacity(provider.command.len());
+            for arg in &provider.command {
+                expanded_command.push(expand_manifest_dir_token(
+                    arg,
+                    &provider.provider_id,
+                    manifest_dir,
+                )?);
+            }
+            let resolved_cwd = match &provider.cwd {
+                Some(raw_cwd) => {
+                    let expanded =
+                        expand_manifest_dir_token(raw_cwd, &provider.provider_id, manifest_dir)?;
+                    let p = Path::new(&expanded);
+                    if p.is_absolute() {
+                        Some(expanded)
+                    } else if let Some(dir) = manifest_dir {
+                        Some(dir.join(p).display().to_string())
+                    } else {
+                        Some(expanded)
+                    }
                 }
-            });
+                None => None,
+            };
+            let mut expanded_env = BTreeMap::new();
+            for (key, val) in &provider.env {
+                expanded_env.insert(
+                    key.clone(),
+                    expand_manifest_dir_token(val, &provider.provider_id, manifest_dir)?,
+                );
+            }
             execs.insert(
                 provider.provider_id.clone(),
                 SubprocessProviderSpec {
-                    command: provider.command.clone(),
+                    command: expanded_command,
                     cwd: resolved_cwd,
-                    env: provider.env.clone(),
+                    env: expanded_env,
                     timeout_ms: provider.timeout_ms.unwrap_or(DEFAULT_SUBPROCESS_TIMEOUT_MS),
                 },
             );

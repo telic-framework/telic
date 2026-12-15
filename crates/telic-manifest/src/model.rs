@@ -237,8 +237,49 @@ const fn default_true() -> bool {
     true
 }
 
-/// Policy section governing execution mode, oracle calibration, and state coverage.
+/// A calibration mutant specification (either a bare mutant ID or a detailed entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CalibrationMutantSpec {
+    /// Bare mutant identifier string (for example `"mutant.skip_underflow_guard"`).
+    Id(String),
+    /// Structured mutant entry with an identifier and optional description.
+    Detailed {
+        /// Stable mutant identifier.
+        id: String,
+        /// Optional human-readable description of the injected fault.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+}
+
+impl CalibrationMutantSpec {
+    /// Return the mutant identifier string.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Id(id) | Self::Detailed { id, .. } => id.as_str(),
+        }
+    }
+}
+
+/// Alias for [`CalibrationMutantSpec`].
+pub type MutantSpec = CalibrationMutantSpec;
+
+/// One driver-scoped pre-flight calibration suite in [`ManifestPolicy`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalibrationSuiteSpec {
+    /// Oracle driver ID to calibrate (for example `"oracle.state_machine"`).
+    pub oracle_driver: String,
+    /// Optional minimum required mutant kill rate in `0.0..=1.0` (defaults to `1.0`, i.e. 100%).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_kill_rate: Option<f64>,
+    /// Mutants evaluated against `oracle_driver` before executing the main Run.
+    pub mutants: Vec<CalibrationMutantSpec>,
+}
+
+/// Policy section governing execution mode, oracle calibration, and state coverage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManifestPolicy {
     /// Execution mode: `"embedded"` (default) or `"durable"`.
@@ -265,6 +306,9 @@ pub struct ManifestPolicy {
     /// Calibration mutants that must all be killed before the main run executes.
     #[serde(default)]
     pub calibration_mutants: Vec<String>,
+    /// Optional multi-driver calibration suites evaluated before the main run executes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calibration_suites: Vec<CalibrationSuiteSpec>,
 }
 
 fn default_mode() -> String {
@@ -294,6 +338,7 @@ impl Default for ManifestPolicy {
             max_steps: default_max_steps(),
             min_reach: Vec::new(),
             calibration_mutants: Vec::new(),
+            calibration_suites: Vec::new(),
         }
     }
 }
@@ -410,11 +455,16 @@ pub struct ApplyReport {
     /// Optional diagnostic error message when outcome is not `"completed"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Optional decoded terminal diagnostic artifact payload (for example the final
+    /// `CriterionVerdict` on `CulminationUnconverged`/`CulminationInconclusive` or the
+    /// declared failure detail on `DeclaredFailure`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostic_artifact: Option<Value>,
 }
 
 impl ApplyReport {
-    /// Returns `true` iff the run succeeded, zero calibration mutants survived, and `min_reach` passed.
+    /// Returns `true` iff calibration passed, the run completed, and `min_reach` passed.
     pub fn is_success(&self) -> bool {
-        self.outcome == "completed" && self.calibration_mutants_survived.is_empty()
+        self.outcome == "completed"
     }
 }

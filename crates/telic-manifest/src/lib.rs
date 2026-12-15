@@ -22,10 +22,11 @@ mod yaml;
 pub use compiler::{compile_manifest, compile_manifest_value};
 pub use error::{ManifestError, ManifestResult};
 pub use model::{
-    APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, COMPILED_MANIFEST_VERSION, CompiledManifest,
-    MANIFEST_VERSION, Manifest, ManifestBindings, ManifestDefinition, ManifestFlow,
-    ManifestOperation, ManifestPolicy, ManifestProvider, ManifestRegion, ManifestScopeCriterion,
-    ManifestStep, PACKAGE_VERSION, PackageExports, PackageManifest, SubprocessProviderSpec,
+    APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, COMPILED_MANIFEST_VERSION,
+    CalibrationMutantSpec, CalibrationSuiteSpec, CompiledManifest, MANIFEST_VERSION, Manifest,
+    ManifestBindings, ManifestDefinition, ManifestFlow, ManifestOperation, ManifestPolicy,
+    ManifestProvider, ManifestRegion, ManifestScopeCriterion, ManifestStep, MutantSpec,
+    PACKAGE_VERSION, PackageExports, PackageManifest, SubprocessProviderSpec,
 };
 pub use providers::{CodingAgentPlugin, DispatchLedger, SelfHostingPlugin, build_builtin_router};
 pub use runner::{apply_manifest, apply_manifest_with_ledger};
@@ -321,5 +322,661 @@ policy:
                 "expected selector {bad_selector:?} to be rejected"
             );
         }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn unconverged_scope_and_declared_failure_surface_diagnostic_artifact_in_apply_report() {
+        let schema_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/manifest.schema.json");
+        let schema_val: Value =
+            serde_json::from_str(&std::fs::read_to_string(schema_path).expect("read schema"))
+                .expect("valid JSON schema");
+        let validator = jsonschema::validator_for(&schema_val).expect("schema compiles");
+
+        let dir = tempdir().expect("tempdir");
+
+        // 1. Unconverged Scope (max_attempts: 1, attempt 1 proposes buggy state machine that violates oracle).
+        let unconverged_path = dir.path().join("unconverged.telic.yaml");
+        std::fs::write(
+            &unconverged_path,
+            r#"
+manifest_version: "telic.manifest/1"
+name: test.unconverged-diagnostics
+flow:
+  entry: main
+  components:
+    - id: state_machine.propose
+    - id: oracle.verify
+  definitions:
+    - id: main
+      body:
+        steps:
+          - id: single_attempt_scope
+            op: scope
+            convergence:
+              max_attempts: 1
+              context_bind: attempt_ctx
+            body:
+              steps:
+                - id: propose
+                  op: call
+                  component: state_machine.propose
+                  input:
+                    attempt_ctx: $attempt_ctx
+                  bind: candidate
+              result: $candidate
+            criterion:
+              independent_binding: true
+              steps:
+                - id: check
+                  op: call
+                  component: oracle.verify
+                  input: $input
+                  bind: verdict
+              result: $verdict
+            bind: out
+        result: $out
+bindings:
+  providers:
+    - provider_id: proposer
+      implementation_id: telic.provider.state-machine
+      revision: sm-v1
+      builtin: state_machine
+      components: [state_machine.propose]
+    - provider_id: oracle
+      implementation_id: telic.plugin.oracle-runner
+      revision: oracle-runner-v1
+      builtin: oracle
+      components: [oracle.verify]
+policy:
+  mode: embedded
+"#,
+        )
+        .expect("write unconverged yaml");
+
+        let compiled = compile_manifest(&unconverged_path, &[]).expect("compile unconverged");
+
+        // Embedded mode
+        let emb_report = apply_manifest(&compiled, &ApplyOptions::default()).expect("embedded run");
+        assert!(!emb_report.is_success());
+        assert_eq!(emb_report.outcome, "failed");
+        assert_eq!(emb_report.attempts, 1);
+        let emb_diag = emb_report
+            .diagnostic_artifact
+            .as_ref()
+            .expect("embedded diagnostic_artifact present");
+        assert_eq!(emb_diag["status"], json!("violated"));
+        assert!(emb_diag["fingerprint"]["law"].as_str().is_some());
+        assert!(emb_diag["fingerprint"]["checkpoint"].as_str().is_some());
+        assert!(emb_diag["fingerprint"]["code"].as_str().is_some());
+        assert!(emb_diag.get("counterexample").is_some());
+        let emb_err = emb_report.error.as_deref().expect("error string present");
+        assert!(
+            emb_err.contains("[law=") && emb_err.contains("counterexample="),
+            "expected fingerprint and counterexample in error summary, got: {emb_err}"
+        );
+        assert!(
+            validator.is_valid(&serde_json::to_value(&emb_report).expect("serialize report")),
+            "ApplyReport with diagnostic_artifact must validate against manifest.schema.json"
+        );
+
+        // Durable SQLite mode
+        let db_path = dir.path().join("unconverged.sqlite");
+        let dur_report = apply_manifest(
+            &compiled,
+            &ApplyOptions {
+                input: json!({}),
+                store_override: Some(format!("sqlite:{}", db_path.display())),
+                run_id: Some("run:unconverged-durable".to_owned()),
+            },
+        )
+        .expect("durable run");
+        assert!(!dur_report.is_success());
+        assert_eq!(dur_report.outcome, "failed");
+        assert_eq!(dur_report.diagnostic_artifact.as_ref(), Some(emb_diag));
+        let dur_err = dur_report.error.as_deref().expect("durable error present");
+        assert!(
+            dur_err.contains("[law=") && dur_err.contains("counterexample="),
+            "expected fingerprint and counterexample in durable error summary, got: {dur_err}"
+        );
+
+        // 2. DeclaredFailure from a subprocess component returning expected_failure.
+        let fail_plugin = dir.path().join("fail_plugin.py");
+        std::fs::write(
+            &fail_plugin,
+            r#"import json, sys
+req = json.loads(sys.stdin.read())
+if req.get("type") == "describe":
+    resp = {
+        "type": "manifest",
+        "manifest": {
+            "plugin_version": "telic.plugin/1",
+            "implementation_id": "test.declared-fail",
+            "components": {"app.validate": {"implementation_revision": "v1"}},
+            "effects": {},
+        },
+    }
+else:
+    resp = {
+        "type": "expected_failure",
+        "error": {
+            "code": "quota_exceeded",
+            "message": "monthly budget exhausted at 1000 units",
+        },
+    }
+sys.stdout.write(json.dumps(resp, separators=(",", ":")))
+"#,
+        )
+        .expect("write fail plugin");
+
+        let declared_path = dir.path().join("declared_fail.telic.yaml");
+        std::fs::write(
+            &declared_path,
+            r#"
+manifest_version: "telic.manifest/1"
+name: test.declared-failure
+flow:
+  entry: main
+  components:
+    - id: app.validate
+  definitions:
+    - id: main
+      body:
+        steps:
+          - id: check_quota
+            op: call
+            component: app.validate
+            input: $input
+            bind: res
+        result: $res
+bindings:
+  providers:
+    - provider_id: validator
+      implementation_id: test.declared-fail
+      revision: v1
+      command: ["python3", "${MANIFEST_DIR}/fail_plugin.py"]
+      components: [app.validate]
+policy:
+  mode: durable
+  store: memory
+"#,
+        )
+        .expect("write declared fail yaml");
+
+        let declared_compiled =
+            compile_manifest(&declared_path, &[]).expect("compile declared fail");
+        let declared_report =
+            apply_manifest(&declared_compiled, &ApplyOptions::default()).expect("run declared");
+        assert!(!declared_report.is_success());
+        assert_eq!(declared_report.outcome, "failed");
+        assert_eq!(
+            declared_report.diagnostic_artifact,
+            Some(json!({
+                "code": "quota_exceeded",
+                "message": "monthly budget exhausted at 1000 units"
+            }))
+        );
+        let declared_err = declared_report.error.as_deref().unwrap_or_default();
+        assert!(declared_err.contains("quota_exceeded"));
+        assert!(declared_err.contains("monthly budget exhausted at 1000 units"));
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn package_imports_prune_unreferenced_exports_while_catching_typos_and_missing_bindings() {
+        let dir = tempdir().expect("tempdir");
+        let pkgs_root = dir.path().join("packages");
+        let custom_pkg_dir = pkgs_root.join("acme/shared-kit");
+        std::fs::create_dir_all(&custom_pkg_dir).expect("mkdir package");
+
+        let plugin_py = dir.path().join("kit_plugin.py");
+        std::fs::write(
+            &plugin_py,
+            r#"import json, sys
+req = json.loads(sys.stdin.read())
+t = req.get("type")
+if t == "describe":
+    resp = {
+        "type": "manifest",
+        "manifest": {
+            "plugin_version": "telic.plugin/1",
+            "implementation_id": "kit.provider",
+            "components": {"kit.used_comp": {"implementation_revision": "v1"}},
+            "effects": {"kit.used_eff": {"implementation_revision": "v1", "can_reconcile": True}},
+        },
+    }
+elif t == "call":
+    resp = {"type": "call_result", "value": {"echo": req.get("input")}}
+elif t == "prepare_effect":
+    resp = {"type": "prepared"}
+elif t == "dispatch_effect":
+    resp = {"type": "effect_result", "attempt": req["attempt"], "outcome": "applied", "value": {"ok": True}}
+else:
+    resp = {"type": "defect", "code": "unexpected", "message": str(t)}
+sys.stdout.write(json.dumps(resp, separators=(",", ":")))
+"#,
+        )
+        .expect("write kit plugin");
+
+        // Package exports 3 components and 3 effects with NO default_providers.
+        std::fs::write(
+            custom_pkg_dir.join("package.telic.yaml"),
+            r#"
+package_version: "telic.package/1"
+package_id: "acme/shared-kit@1.0.0"
+exports:
+  components:
+    - id: kit.used_comp
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+    - id: kit.unused_comp_b
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+    - id: kit.unused_comp_c
+      input_schema: { type: object }
+      output_schema: { type: object }
+      output_artifact_kind: telic.component-output/1
+      requirements: {}
+  effects:
+    - id: kit.used_eff
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+    - id: kit.unused_eff_b
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+    - id: kit.unused_eff_c
+      input_schema: { type: object }
+      output_schema: { type: object }
+      profile:
+        mutation: mutating
+        dispatch: on_scope_commit
+        reconciliation: queryable
+        keyed_idempotency: true
+        irreversible: false
+      requirements: {}
+  definitions: []
+  default_providers: []
+"#,
+        )
+        .expect("write package.telic.yaml");
+
+        // 1. Referencing and binding ONLY 1 component and 1 effect succeeds cleanly!
+        let ok_manifest = dir.path().join("consumer_ok.telic.yaml");
+        std::fs::write(
+            &ok_manifest,
+            r#"
+manifest_version: "telic.manifest/1"
+name: test.partial-package-consumer
+imports:
+  - "acme/shared-kit@1"
+flow:
+  entry: main
+  definitions:
+    - id: main
+      body:
+        steps:
+          - id: s1
+            op: call
+            component: kit.used_comp
+            input: $input
+            bind: out
+          - id: s2
+            op: effect
+            effect: kit.used_eff
+            occurrence: "eff-1"
+            input: $out
+        result: $out
+bindings:
+  providers:
+    - provider_id: kit-host
+      implementation_id: kit.provider
+      revision: v1
+      command: ["python3", "${MANIFEST_DIR}/kit_plugin.py"]
+      components: [kit.used_comp]
+      effects: [kit.used_eff]
+policy:
+  mode: embedded
+"#,
+        )
+        .expect("write consumer_ok");
+
+        let compiled = compile_manifest(&ok_manifest, std::slice::from_ref(&pkgs_root))
+            .expect("partial package binding compiles");
+        assert_eq!(compiled.sealed_plan.candidate.components.len(), 1);
+        assert_eq!(
+            compiled.sealed_plan.candidate.components[0].id,
+            "kit.used_comp"
+        );
+        assert_eq!(compiled.sealed_plan.candidate.effects.len(), 1);
+        assert_eq!(compiled.sealed_plan.candidate.effects[0].id, "kit.used_eff");
+
+        let report = apply_manifest(
+            &compiled,
+            &ApplyOptions {
+                input: json!({"hello": "world"}),
+                ..ApplyOptions::default()
+            },
+        )
+        .expect("partial package apply succeeds");
+        assert!(report.is_success(), "expected completed: {report:?}");
+        assert_eq!(report.result, Some(json!({"echo": {"hello": "world"}})));
+
+        // 2. Typo in `bindings.providers` (unreferenced unknown component) MUST fail closed!
+        let typo_manifest = dir.path().join("consumer_typo.telic.yaml");
+        std::fs::write(
+            &typo_manifest,
+            r#"
+manifest_version: "telic.manifest/1"
+name: test.typo-provider
+imports:
+  - "acme/shared-kit@1"
+flow:
+  entry: main
+  definitions:
+    - id: main
+      body:
+        steps:
+          - id: s1
+            op: call
+            component: kit.used_comp
+            input: $input
+            bind: out
+        result: $out
+bindings:
+  providers:
+    - provider_id: kit-host
+      implementation_id: kit.provider
+      revision: v1
+      command: ["python3", "${MANIFEST_DIR}/kit_plugin.py"]
+      components: [kit.used_comp, kit.typo_nonexistent]
+policy:
+  mode: embedded
+"#,
+        )
+        .expect("write consumer_typo");
+        let typo_err = compile_manifest(&typo_manifest, std::slice::from_ref(&pkgs_root))
+            .expect_err("typo in bindings.providers must fail closed");
+        assert!(
+            typo_err
+                .to_string()
+                .contains("unknown component contract \"kit.typo_nonexistent\""),
+            "unexpected typo error: {typo_err}"
+        );
+
+        // 3. Missing binding for a *referenced* package export MUST still fail closed!
+        let missing_ref_manifest = dir.path().join("consumer_missing_ref.telic.yaml");
+        std::fs::write(
+            &missing_ref_manifest,
+            r#"
+manifest_version: "telic.manifest/1"
+name: test.missing-referenced-binding
+imports:
+  - "acme/shared-kit@1"
+flow:
+  entry: main
+  definitions:
+    - id: main
+      body:
+        steps:
+          - id: s1
+            op: call
+            component: kit.used_comp
+            input: $input
+            bind: a
+          - id: s2
+            op: call
+            component: kit.unused_comp_b
+            input: $a
+            bind: b
+        result: $b
+bindings:
+  providers:
+    - provider_id: kit-host
+      implementation_id: kit.provider
+      revision: v1
+      command: ["python3", "${MANIFEST_DIR}/kit_plugin.py"]
+      components: [kit.used_comp]
+policy:
+  mode: embedded
+"#,
+        )
+        .expect("write consumer_missing_ref");
+        assert!(
+            compile_manifest(&missing_ref_manifest, std::slice::from_ref(&pkgs_root)).is_err(),
+            "missing binding for referenced package export must fail closed"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn multi_driver_calibration_suites_and_manifest_dir_interpolation_work_end_to_end() {
+        let schema_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/manifest.schema.json");
+        let schema_val: Value =
+            serde_json::from_str(&std::fs::read_to_string(schema_path).expect("read schema"))
+                .expect("valid JSON schema");
+        let validator = jsonschema::validator_for(&schema_val).expect("schema compiles");
+
+        let dir = tempdir().expect("tempdir");
+        let sub_manifest_dir = dir.path().join("workflows/sub");
+        let scripts_dir = sub_manifest_dir.join("scripts");
+        let work_dir = sub_manifest_dir.join("work");
+        std::fs::create_dir_all(&scripts_dir).expect("mkdir scripts");
+        std::fs::create_dir_all(&work_dir).expect("mkdir work");
+
+        let echo_script = scripts_dir.join("echo_cwd_plugin.py");
+        std::fs::write(
+            &echo_script,
+            r#"import json, os, sys
+req = json.loads(sys.stdin.read())
+if req.get("type") == "describe":
+    resp = {
+        "type": "manifest",
+        "manifest": {
+            "plugin_version": "telic.plugin/1",
+            "implementation_id": "test.manifest-dir-echo",
+            "components": {"env.inspect": {"implementation_revision": "v1"}},
+            "effects": {},
+        },
+    }
+else:
+    resp = {
+        "type": "call_result",
+        "value": {
+            "cwd": os.getcwd(),
+            "asset_dir": os.environ.get("ASSET_DIR"),
+        },
+    }
+sys.stdout.write(json.dumps(resp, separators=(",", ":")))
+"#,
+        )
+        .expect("write echo script");
+
+        let manifest_path = sub_manifest_dir.join("multi_suite.telic.json");
+        let manifest_json = json!({
+            "manifest_version": "telic.manifest/1",
+            "name": "test.multi-calibration-and-manifest-dir",
+            "imports": [],
+            "flow": {
+                "entry": "main",
+                "components": [
+                    {
+                        "id": "env.inspect",
+                        "input_schema": { "type": "object" },
+                        "output_schema": { "type": "object" },
+                        "output_artifact_kind": "telic.component-output/1",
+                        "requirements": {}
+                    }
+                ],
+                "effects": [],
+                "definitions": [
+                    {
+                        "id": "main",
+                        "input_schema": { "type": "object" },
+                        "output_schema": { "type": "object" },
+                        "body": {
+                            "steps": [
+                                {
+                                    "id": "inspect_env",
+                                    "op": "call",
+                                    "component": "env.inspect",
+                                    "input": { "kind": "input" },
+                                    "bind": "info"
+                                }
+                            ],
+                            "result": { "kind": "binding", "name": "info" }
+                        }
+                    }
+                ],
+                "metadata": {}
+            },
+            "bindings": {
+                "providers": [
+                    {
+                        "provider_id": "echo-host",
+                        "implementation_id": "test.manifest-dir-echo",
+                        "revision": "v1",
+                        "command": ["python3", "${MANIFEST_DIR}/scripts/echo_cwd_plugin.py"],
+                        "cwd": "${MANIFEST_DIR}/work",
+                        "env": {
+                            "ASSET_DIR": "${MANIFEST_DIR}/scripts"
+                        },
+                        "components": ["env.inspect"],
+                        "effects": [],
+                        "can_reconcile": true,
+                        "properties": {}
+                    }
+                ]
+            },
+            "policy": {
+                "mode": "embedded",
+                "seed": 42,
+                "cases": 32,
+                "max_steps": 10,
+                "calibration_suites": [
+                    {
+                        "oracle_driver": "oracle.state_machine",
+                        "min_kill_rate": 1.0,
+                        "mutants": [
+                            "mutant.skip_underflow_guard",
+                            {
+                                "id": "mutant.stale_commit_seq",
+                                "description": "drops monotonic commit sequence advance"
+                            }
+                        ]
+                    },
+                    {
+                        "oracle_driver": "oracle.patch_safety",
+                        "mutants": [
+                            "mutant.bypass_bounds_check",
+                            "mutant.allow_path_escape"
+                        ]
+                    }
+                ]
+            }
+        });
+        assert!(
+            validator.is_valid(&manifest_json),
+            "manifest with calibration_suites must validate against manifest.schema.json"
+        );
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest_json).unwrap(),
+        )
+        .expect("write multi_suite.telic.json");
+
+        let compiled = compile_manifest(&manifest_path, &[]).expect("compile multi_suite");
+        let canon_manifest_dir = std::fs::canonicalize(&sub_manifest_dir).expect("canon dir");
+        let canon_work_dir = std::fs::canonicalize(&work_dir).expect("canon work dir");
+        let exec_spec = &compiled.provider_execs["echo-host"];
+        assert_eq!(
+            exec_spec.command[1],
+            format!(
+                "{}/scripts/echo_cwd_plugin.py",
+                canon_manifest_dir.display()
+            )
+        );
+        assert_eq!(
+            exec_spec.cwd.as_deref(),
+            Some(format!("{}/work", canon_manifest_dir.display()).as_str())
+        );
+
+        let report = apply_manifest(&compiled, &ApplyOptions::default()).expect("apply succeeds");
+        assert!(report.is_success(), "expected success: {report:?}");
+        assert_eq!(
+            report.calibration_mutants_killed,
+            vec![
+                "mutant.skip_underflow_guard",
+                "mutant.stale_commit_seq",
+                "mutant.bypass_bounds_check",
+                "mutant.allow_path_escape",
+            ]
+        );
+        assert!(report.calibration_mutants_survived.is_empty());
+        let res = report.result.expect("result value");
+        assert_eq!(
+            std::fs::canonicalize(res["cwd"].as_str().expect("cwd str")).expect("canon actual cwd"),
+            canon_work_dir
+        );
+        assert_eq!(
+            res["asset_dir"],
+            json!(format!("{}/scripts", canon_manifest_dir.display()))
+        );
+
+        // Verify `min_kill_rate: 0.5` allows 1 of 2 killed, while `min_kill_rate: 0.9` fails closed.
+        let mut half_rate = compiled.clone();
+        half_rate.policy.calibration_suites = vec![crate::CalibrationSuiteSpec {
+            oracle_driver: "oracle.state_machine".to_owned(),
+            min_kill_rate: Some(0.5),
+            mutants: vec![
+                crate::CalibrationMutantSpec::Id("mutant.skip_underflow_guard".to_owned()),
+                crate::CalibrationMutantSpec::Id("mutant.unkillable_noop".to_owned()),
+            ],
+        }];
+        let half_report =
+            apply_manifest(&half_rate, &ApplyOptions::default()).expect("half rate apply");
+        assert!(half_report.is_success());
+        assert_eq!(
+            half_report.calibration_mutants_killed,
+            vec!["mutant.skip_underflow_guard"]
+        );
+        assert_eq!(
+            half_report.calibration_mutants_survived,
+            vec!["mutant.unkillable_noop"]
+        );
+
+        let mut strict_rate = half_rate;
+        strict_rate.policy.calibration_suites[0].min_kill_rate = Some(0.9);
+        let strict_report =
+            apply_manifest(&strict_rate, &ApplyOptions::default()).expect("strict rate apply");
+        assert!(!strict_report.is_success());
+        assert_eq!(strict_report.outcome, "calibration_failed");
+        assert_eq!(strict_report.attempts, 0);
+
+        // Verify `${MANIFEST_DIR}` without a manifest directory fails closed.
+        let raw_manifest: crate::Manifest =
+            serde_json::from_value(manifest_json).expect("deserialize manifest");
+        let no_dir_err = crate::compile_manifest_value(raw_manifest, None, &[])
+            .expect_err("missing manifest_dir must fail closed when ${MANIFEST_DIR} is used");
+        assert!(no_dir_err.to_string().contains("${MANIFEST_DIR}"));
     }
 }

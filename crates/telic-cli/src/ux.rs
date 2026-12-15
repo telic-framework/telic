@@ -8,15 +8,16 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use telic_clock_system::SqliteClock;
 use telic_core::{
-    ArtifactRecord, COMPONENT_OUTPUT_ARTIFACT_KIND, ComponentContract, Definition, DispatchPolicy,
-    EffectContract, EffectProfile, Expression, IR_VERSION, MutationKind, Operation, PlanCandidate,
-    ReconciliationMode, ReconciliationResolution, Region, Step, WorldOutcome, artifact_ref,
-    canonical_bytes,
+    ArtifactRecord, ArtifactRef, COMPONENT_OUTPUT_ARTIFACT_KIND, ComponentContract, Definition,
+    DispatchPolicy, EffectContract, EffectProfile, Expression, IR_VERSION, MutationKind, Operation,
+    PlanCandidate, ReconciliationMode, ReconciliationResolution, Region, RunExecutionStatus, Step,
+    WorldOutcome, artifact_ref, canonical_bytes,
 };
 use telic_directory_store::DirectoryStore;
 use telic_durable::{
-    DURABLE_CONTROL_VERSION, DurableCommand, DurableResponse, DurableRuntimeControl,
-    DurableStoreControl, MAX_DURABLE_QUERY_PAGE_BYTES, MAX_DURABLE_QUERY_PAGE_ITEMS,
+    ComponentOutcome, DURABLE_CONTROL_VERSION, DurableCommand, DurableResponse,
+    DurableRuntimeControl, DurableStoreControl, MAX_DURABLE_QUERY_PAGE_BYTES,
+    MAX_DURABLE_QUERY_PAGE_ITEMS,
 };
 use telic_evolution::{
     EvolutionPersistenceCommand, LIVE_EVOLUTION_CONTROL_VERSION, LiveEvolutionCommand,
@@ -46,7 +47,7 @@ use telic_resource::{ResourceHandle, ResourcePublication};
 use telic_runtime::{
     EffectProviderAttempt, EmbeddedRuntime, ExecutionBinding, ExecutionBindingAdmission,
     PLUGIN_VERSION, PluginEffect, PluginHost, PluginManifest, PluginOperation, PluginRequest,
-    PluginResponse, RuntimeResult,
+    PluginResponse, RuntimeResult, decode_strict_json_value,
 };
 use telic_store_sqlite::SqliteStore;
 use tempfile::tempdir;
@@ -1518,20 +1519,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Run `telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]`.
+/// Run `telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]`.
 pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut store_kind: Option<String> = None;
     let mut store_path: Option<PathBuf> = None;
     let mut run_id: Option<String> = None;
     let mut domain: Option<String> = None;
     let mut as_json = false;
+    let mut dereference = true;
     let mut idx = 0_usize;
 
     while idx < args.len() {
         match args[idx].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]"
+                    "usage: telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]"
                 );
                 return Ok(());
             }
@@ -1561,6 +1563,8 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                         .clone(),
                 );
             }
+            "--dereference" => dereference = true,
+            "--no-dereference" => dereference = false,
             "--json" => as_json = true,
             other => {
                 return Err(format!("unknown option {other:?} for inspect").into());
@@ -1584,16 +1588,26 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(explicit_domain) = domain.as_deref() {
                 let store = SqliteStore::open_read_only(path, explicit_domain)?;
                 let mut control = DurableStoreControl::open(store)?;
-                inspect_control(&mut control, run_id.as_deref(), as_json)
+                inspect_control(&mut control, run_id.as_deref(), as_json, dereference)
             } else {
                 let default_store = SqliteStore::open_read_only(path, "default")?;
                 let mut default_control = DurableStoreControl::open(default_store)?;
-                match inspect_control(&mut default_control, run_id.as_deref(), as_json) {
+                match inspect_control(
+                    &mut default_control,
+                    run_id.as_deref(),
+                    as_json,
+                    dereference,
+                ) {
                     Ok(()) => Ok(()),
                     Err(err) if err.to_string().contains("durable state is not initialized") => {
                         let manifest_store = SqliteStore::open_read_only(path, "manifest-apply")?;
                         let mut manifest_control = DurableStoreControl::open(manifest_store)?;
-                        inspect_control(&mut manifest_control, run_id.as_deref(), as_json)
+                        inspect_control(
+                            &mut manifest_control,
+                            run_id.as_deref(),
+                            as_json,
+                            dereference,
+                        )
                     }
                     Err(err) => Err(err),
                 }
@@ -1602,9 +1616,43 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "dir" | "directory" => {
             let store = DirectoryStore::open_read_only(path)?;
             let mut control = DurableStoreControl::open(store)?;
-            inspect_control(&mut control, run_id.as_deref(), as_json)
+            inspect_control(&mut control, run_id.as_deref(), as_json, dereference)
         }
         other => Err(format!("unsupported --store {other:?}; expected sqlite or dir").into()),
+    }
+}
+
+fn decode_artifact_bytes(bytes: &[u8]) -> Value {
+    if let Ok(val) = decode_strict_json_value(bytes) {
+        val
+    } else if let Ok(text) = std::str::from_utf8(bytes) {
+        json!({ "utf8": text })
+    } else {
+        json!({ "byte_length": bytes.len() })
+    }
+}
+
+fn attach_artifact_payloads(value: &mut Value, payloads: &BTreeMap<String, Value>) {
+    match value {
+        Value::Object(map) => {
+            if map.contains_key("identity_version")
+                && map.contains_key("kind")
+                && let Some(id) = map.get("artifact_id").and_then(Value::as_str)
+                && let Some(payload) = payloads.get(id)
+            {
+                map.insert("payload".to_owned(), payload.clone());
+                return;
+            }
+            for nested in map.values_mut() {
+                attach_artifact_payloads(nested, payloads);
+            }
+        }
+        Value::Array(items) => {
+            for nested in items {
+                attach_artifact_payloads(nested, payloads);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1613,6 +1661,7 @@ fn inspect_control<S: telic_durable::DurableStore>(
     control: &mut DurableStoreControl<S>,
     run_id: Option<&str>,
     as_json: bool,
+    dereference: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(run_id) = run_id {
         let current_resp = control.submit(DurableCommand::RunCurrent {
@@ -1673,27 +1722,120 @@ fn inspect_control<S: telic_durable::DurableStore>(
             _ => Vec::new(),
         };
 
-        if as_json {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "observed_revision": observed_revision,
-                    "run": current,
-                    "occurrences": occurrences,
-                    "effects": effects,
-                    "waits": waits
-                }))?
+        let mut payloads_by_id: BTreeMap<String, Value> = BTreeMap::new();
+        let mut artifacts_map: BTreeMap<String, Value> = BTreeMap::new();
+        if dereference {
+            let mut refs_to_load: BTreeMap<String, ArtifactRef> = BTreeMap::new();
+            refs_to_load.insert(
+                current.execution_binding.artifact_id.clone(),
+                current.execution_binding.clone(),
             );
+            if let Some(res_ref) = &current.result {
+                refs_to_load.insert(res_ref.artifact_id.clone(), res_ref.clone());
+            }
+            match &current.execution_status {
+                RunExecutionStatus::Failed { failure } => {
+                    refs_to_load.insert(failure.detail.artifact_id.clone(), failure.detail.clone());
+                }
+                RunExecutionStatus::Cancelled { reason } => {
+                    refs_to_load.insert(reason.artifact_id.clone(), reason.clone());
+                }
+                _ => {}
+            }
+            for occ in &occurrences {
+                match &occ.outcome {
+                    Some(ComponentOutcome::Succeeded { output }) => {
+                        refs_to_load.insert(output.artifact_id.clone(), output.clone());
+                    }
+                    Some(ComponentOutcome::ExpectedFailure { detail, .. }) => {
+                        refs_to_load.insert(detail.artifact_id.clone(), detail.clone());
+                    }
+                    None => {}
+                }
+            }
+            for eff in &effects {
+                if let Some(res_ref) = &eff.result {
+                    refs_to_load.insert(res_ref.artifact_id.clone(), res_ref.clone());
+                }
+            }
+            for wait in &waits {
+                if let Some(res_ref) = &wait.result {
+                    refs_to_load.insert(res_ref.artifact_id.clone(), res_ref.clone());
+                }
+            }
+
+            for (artifact_id, art_ref) in refs_to_load {
+                if let Ok(exact) = control.read_artifact(&art_ref, &observed_revision)
+                    && let Some(record) = exact.value
+                {
+                    let payload = decode_artifact_bytes(&record.bytes);
+                    artifacts_map.insert(
+                        artifact_id.clone(),
+                        json!({
+                            "kind": art_ref.kind,
+                            "payload": payload,
+                        }),
+                    );
+                    payloads_by_id.insert(artifact_id, payload);
+                }
+            }
+        }
+
+        let diagnostic_artifact = match &current.execution_status {
+            RunExecutionStatus::Failed { failure } => {
+                payloads_by_id.get(&failure.detail.artifact_id).cloned()
+            }
+            _ => None,
+        };
+
+        if as_json {
+            let mut run_val = serde_json::to_value(&current)?;
+            let mut occ_val = serde_json::to_value(&occurrences)?;
+            let mut eff_val = serde_json::to_value(&effects)?;
+            let mut wait_val = serde_json::to_value(&waits)?;
+            if dereference {
+                attach_artifact_payloads(&mut run_val, &payloads_by_id);
+                attach_artifact_payloads(&mut occ_val, &payloads_by_id);
+                attach_artifact_payloads(&mut eff_val, &payloads_by_id);
+                attach_artifact_payloads(&mut wait_val, &payloads_by_id);
+            }
+            let mut out = serde_json::Map::new();
+            out.insert("observed_revision".to_owned(), json!(observed_revision));
+            out.insert("run".to_owned(), run_val);
+            out.insert("occurrences".to_owned(), occ_val);
+            out.insert("effects".to_owned(), eff_val);
+            out.insert("waits".to_owned(), wait_val);
+            if dereference {
+                out.insert("artifacts".to_owned(), json!(artifacts_map));
+                if let Some(diag) = diagnostic_artifact {
+                    out.insert("diagnostic_artifact".to_owned(), diag);
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&Value::Object(out))?);
         } else {
             println!("Run: {}", current.run_id);
             println!("  Plan ID:       {}", current.plan_id);
             println!("  Execution:     {:?}", current.execution_status);
+            if let RunExecutionStatus::Failed { failure } = &current.execution_status {
+                println!(
+                    "  Failure:       {:?} ({}) [{}]",
+                    failure.class, failure.code, failure.detail.artifact_id
+                );
+                if let Some(diag) = &diagnostic_artifact {
+                    println!("  Diagnostic:    {}", serde_json::to_string(diag)?);
+                }
+            }
             println!("  Continuation:  {:?}", current.continuation_status);
             println!("  Settlement:    {:?}", current.world_settlement);
             println!(
                 "  Epoch / Fence: {} / {}",
                 current.epoch, current.execution_fence
             );
+            if let Some(res_ref) = &current.result
+                && let Some(payload) = payloads_by_id.get(&res_ref.artifact_id)
+            {
+                println!("  Result:        {}", serde_json::to_string(payload)?);
+            }
             println!("  Occurrences ({}):", occurrences.len());
             for occ in &occurrences {
                 println!(
@@ -1702,6 +1844,20 @@ fn inspect_control<S: telic_durable::DurableStore>(
                     occ.state,
                     occ.outcome
                 );
+                let occ_art_id = match &occ.outcome {
+                    Some(ComponentOutcome::Succeeded { output }) => {
+                        Some(output.artifact_id.as_str())
+                    }
+                    Some(ComponentOutcome::ExpectedFailure { detail, .. }) => {
+                        Some(detail.artifact_id.as_str())
+                    }
+                    None => None,
+                };
+                if let Some(art_id) = occ_art_id
+                    && let Some(payload) = payloads_by_id.get(art_id)
+                {
+                    println!("      payload: {}", serde_json::to_string(payload)?);
+                }
             }
             println!("  Effects ({}):", effects.len());
             for eff in &effects {
@@ -1711,10 +1867,20 @@ fn inspect_control<S: telic_durable::DurableStore>(
                     eff.state,
                     eff.reconciliation
                 );
+                if let Some(res_ref) = &eff.result
+                    && let Some(payload) = payloads_by_id.get(&res_ref.artifact_id)
+                {
+                    println!("      payload: {}", serde_json::to_string(payload)?);
+                }
             }
             println!("  Waits ({}):", waits.len());
             for wait in &waits {
                 println!("    - {}  state={:?}", short_id(&wait.wait_id), wait.state);
+                if let Some(res_ref) = &wait.result
+                    && let Some(payload) = payloads_by_id.get(&res_ref.artifact_id)
+                {
+                    println!("      payload: {}", serde_json::to_string(payload)?);
+                }
             }
         }
         return Ok(());

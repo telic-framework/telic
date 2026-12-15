@@ -145,7 +145,7 @@ class PublishGraphTests(unittest.TestCase):
             with self.subTest(agent_dev_dependency=dependency):
                 self.assertIn(dependency, by_name["telic-agent"].dependencies)
                 self.assertLess(positions[dependency], positions["telic-agent"])
-        self.assertEqual(sum(len(crate.dependencies) for crate in crates), 97)
+        self.assertEqual(sum(len(crate.dependencies) for crate in crates), 98)
 
     def test_versioned_dev_cycle_is_rejected_before_publication(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

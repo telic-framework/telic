@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use telic_core::{CriterionVerdict, CulminationWitness, Machine};
+use telic_core::{
+    ArtifactRef, CriterionVerdict, CulminationWitness, Machine, RunExecutionStatus, RunFailure,
+};
 use telic_durable::{
     ClockObservationAuthority, DURABLE_CONTROL_VERSION, DurableBoundary, DurableCommand,
     DurableError, DurableResponse, DurableResult, DurableRuntimeControl, DurableStore,
@@ -18,13 +20,14 @@ use telic_durable_protocol::{
 use telic_oracle::{OracleConfig, builtin_driver, check_calibration_mutants};
 use telic_runtime::{
     EmbeddedRuntime, ExecutionBindingAdmission, ExecutionOutcome, PLUGIN_VERSION, PluginHost,
-    PluginRequest, PluginResponse,
+    PluginRequest, PluginResponse, decode_strict_json_value,
 };
 use telic_store_sqlite::SqliteStore;
 
 use crate::error::{ManifestError, ManifestResult};
 use crate::model::{
-    APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, CompiledManifest, SubprocessProviderSpec,
+    APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, CalibrationMutantSpec, CompiledManifest,
+    SubprocessProviderSpec,
 };
 use crate::providers::{DispatchLedger, build_builtin_router};
 use crate::subprocess::SubprocessPluginHost;
@@ -60,26 +63,25 @@ pub fn apply_manifest_with_ledger(
         .unwrap_or_else(|| format!("run:manifest:{}", compiled.sealed_plan.candidate.name));
 
     // Phase 1: Calibration mutant survival gate BEFORE executing the main Run.
-    let (killed, survived) = run_calibration_gate(compiled)?;
-    if !survived.is_empty() {
+    let gate = run_calibration_gate(compiled)?;
+    if !gate.passed {
         return Ok(ApplyReport {
             report_version: APPLY_REPORT_VERSION.to_owned(),
             plan_id: compiled.plan_id.clone(),
             run_id,
             outcome: "calibration_failed".to_owned(),
-            calibration_mutants_killed: killed,
-            calibration_mutants_survived: survived.clone(),
+            calibration_mutants_killed: gate.killed,
+            calibration_mutants_survived: gate.survived,
             reached_states: Vec::new(),
             attempts: 0,
             witness: None,
             result: None,
-            error: Some(format!(
-                "calibration gate failed closed: {} surviving mutant(s): {}",
-                survived.len(),
-                survived.join(", ")
-            )),
+            error: gate.error,
+            diagnostic_artifact: None,
         });
     }
+    let killed = gate.killed;
+    let survived = gate.survived;
 
     // Phase 2: Execute the sealed Plan in embedded or durable mode.
     let effective_store = options
@@ -144,6 +146,7 @@ pub fn apply_manifest_with_ledger(
         witness: exec.witness,
         result: exec.result,
         error,
+        diagnostic_artifact: exec.diagnostic_artifact,
     })
 }
 
@@ -154,41 +157,183 @@ struct ExternalCalibrationReport {
     survived: Vec<String>,
 }
 
-fn run_calibration_gate(compiled: &CompiledManifest) -> ManifestResult<(Vec<String>, Vec<String>)> {
-    if compiled.policy.calibration_mutants.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+struct EffectiveCalibrationSuite {
+    oracle_driver: Option<String>,
+    min_kill_rate: Option<f64>,
+    mutants: Vec<String>,
+}
+
+struct CalibrationGateOutcome {
+    passed: bool,
+    killed: Vec<String>,
+    survived: Vec<String>,
+    error: Option<String>,
+}
+
+fn collect_calibration_suites(
+    compiled: &CompiledManifest,
+) -> ManifestResult<Vec<EffectiveCalibrationSuite>> {
+    let mut suites = Vec::new();
+    if !compiled.policy.calibration_mutants.is_empty() {
+        suites.push(EffectiveCalibrationSuite {
+            oracle_driver: compiled.policy.oracle_driver.clone(),
+            min_kill_rate: None,
+            mutants: compiled.policy.calibration_mutants.clone(),
+        });
     }
+    for suite in &compiled.policy.calibration_suites {
+        let driver = suite.oracle_driver.trim();
+        if driver.is_empty() {
+            return Err(ManifestError::Validation(
+                "policy.calibration_suites entry oracle_driver must be non-empty".to_owned(),
+            ));
+        }
+        if let Some(rate) = suite.min_kill_rate
+            && (!rate.is_finite() || !(0.0..=1.0).contains(&rate))
+        {
+            return Err(ManifestError::Validation(format!(
+                "policy.calibration_suites entry for {driver:?} has invalid min_kill_rate {rate:?}; expected finite value in 0.0..=1.0"
+            )));
+        }
+        let mut mutants = Vec::with_capacity(suite.mutants.len());
+        for m in &suite.mutants {
+            let id = m.id().trim();
+            if id.is_empty() {
+                return Err(ManifestError::Validation(format!(
+                    "policy.calibration_suites entry for {driver:?} contains an empty mutant ID"
+                )));
+            }
+            mutants.push(match m {
+                CalibrationMutantSpec::Id(raw) => raw.clone(),
+                CalibrationMutantSpec::Detailed { id, .. } => id.clone(),
+            });
+        }
+        suites.push(EffectiveCalibrationSuite {
+            oracle_driver: Some(suite.oracle_driver.clone()),
+            min_kill_rate: suite.min_kill_rate,
+            mutants,
+        });
+    }
+    Ok(suites)
+}
+
+fn evaluate_suite_failure(
+    driver_label: &str,
+    min_kill_rate: Option<f64>,
+    killed: &[String],
+    survived: &[String],
+) -> Option<String> {
+    if let Some(min_rate) = min_kill_rate {
+        let total = killed.len() + survived.len();
+        #[allow(clippy::cast_precision_loss)]
+        let actual_rate = if total == 0 {
+            1.0
+        } else {
+            (killed.len() as f64) / (total as f64)
+        };
+        if actual_rate < min_rate {
+            return Some(format!(
+                "driver {driver_label:?} kill rate {actual_rate:.3} below min_kill_rate {min_rate:.3} (survived: {})",
+                survived.join(", ")
+            ));
+        }
+        None
+    } else if !survived.is_empty() {
+        Some(format!(
+            "{} surviving mutant(s) for {driver_label}: {}",
+            survived.len(),
+            survived.join(", ")
+        ))
+    } else {
+        None
+    }
+}
+
+fn run_calibration_gate(compiled: &CompiledManifest) -> ManifestResult<CalibrationGateOutcome> {
+    let suites = collect_calibration_suites(compiled)?;
+    if suites.is_empty() {
+        return Ok(CalibrationGateOutcome {
+            passed: true,
+            killed: Vec::new(),
+            survived: Vec::new(),
+            error: None,
+        });
+    }
+
     if let Some(selected) = compiled.binding.components.get("oracle.calibrate")
         && let Some(exec_spec) = compiled.provider_execs.get(&selected.provider_id)
     {
-        return run_external_calibration_gate(compiled, &selected.provider_id, exec_spec);
+        return run_external_calibration_gate(compiled, &selected.provider_id, exec_spec, &suites);
     }
-    let driver_id = compiled
-        .policy
-        .oracle_driver
-        .as_deref()
-        .unwrap_or("oracle.state_machine");
-    let driver = builtin_driver(driver_id).ok_or_else(|| {
-        ManifestError::Validation(format!(
-            "policy.oracle_driver {driver_id:?} is not a recognized built-in oracle driver"
-        ))
-    })?;
-    let config = OracleConfig {
-        seed: compiled.policy.seed,
-        cases: compiled.policy.cases,
-        max_steps: compiled.policy.max_steps,
-        min_reach: Vec::new(),
-        calibration_mutants: compiled.policy.calibration_mutants.clone(),
-    };
-    let report = check_calibration_mutants(driver.as_ref(), &driver.reference_candidate(), &config);
-    Ok((report.killed, report.survived))
+
+    let mut all_killed = Vec::new();
+    let mut all_survived = Vec::new();
+    let mut failure_reasons = Vec::new();
+
+    for suite in &suites {
+        let mut seen = BTreeSet::new();
+        for mutant in &suite.mutants {
+            if !seen.insert(mutant.as_str()) {
+                return Err(ManifestError::Validation(format!(
+                    "calibration suite contains duplicate mutant ID {mutant:?}"
+                )));
+            }
+        }
+        let driver_id = suite
+            .oracle_driver
+            .as_deref()
+            .unwrap_or("oracle.state_machine");
+        let driver = builtin_driver(driver_id).ok_or_else(|| {
+            ManifestError::Validation(format!(
+                "oracle_driver {driver_id:?} is not a recognized built-in oracle driver"
+            ))
+        })?;
+        if suite.mutants.is_empty() {
+            continue;
+        }
+        let config = OracleConfig {
+            seed: compiled.policy.seed,
+            cases: compiled.policy.cases,
+            max_steps: compiled.policy.max_steps,
+            min_reach: Vec::new(),
+            calibration_mutants: suite.mutants.clone(),
+        };
+        let report =
+            check_calibration_mutants(driver.as_ref(), &driver.reference_candidate(), &config);
+        if let Some(reason) = evaluate_suite_failure(
+            driver_id,
+            suite.min_kill_rate,
+            &report.killed,
+            &report.survived,
+        ) {
+            failure_reasons.push(reason);
+        }
+        all_killed.extend(report.killed);
+        all_survived.extend(report.survived);
+    }
+
+    let passed = failure_reasons.is_empty();
+    let error = (!passed).then(|| {
+        format!(
+            "calibration gate failed closed: {}",
+            failure_reasons.join("; ")
+        )
+    });
+    Ok(CalibrationGateOutcome {
+        passed,
+        killed: all_killed,
+        survived: all_survived,
+        error,
+    })
 }
 
+#[allow(clippy::too_many_lines)]
 fn run_external_calibration_gate(
     compiled: &CompiledManifest,
     provider_id: &str,
     exec_spec: &SubprocessProviderSpec,
-) -> ManifestResult<(Vec<String>, Vec<String>)> {
+    suites: &[EffectiveCalibrationSuite],
+) -> ManifestResult<CalibrationGateOutcome> {
     let descriptor = compiled
         .binding
         .context
@@ -237,46 +382,76 @@ fn run_external_calibration_gate(
         )));
     }
 
-    let mut expected = BTreeSet::new();
-    for mutant in &compiled.policy.calibration_mutants {
-        if !expected.insert(mutant.as_str()) {
-            return Err(ManifestError::Validation(format!(
-                "policy.calibration_mutants contains duplicate mutant ID {mutant:?}"
-            )));
+    let mut all_killed = Vec::new();
+    let mut all_survived = Vec::new();
+    let mut failure_reasons = Vec::new();
+
+    for suite in suites {
+        let mut expected = BTreeSet::new();
+        for mutant in &suite.mutants {
+            if !expected.insert(mutant.as_str()) {
+                return Err(ManifestError::Validation(format!(
+                    "policy.calibration_mutants contains duplicate mutant ID {mutant:?}"
+                )));
+            }
         }
+        if suite.mutants.is_empty() {
+            continue;
+        }
+
+        let mut input_map = serde_json::Map::new();
+        input_map.insert("calibration_mutants".to_owned(), json!(suite.mutants));
+        input_map.insert("cases".to_owned(), json!(compiled.policy.cases));
+        if let Some(driver_id) = &suite.oracle_driver {
+            input_map.insert("driver".to_owned(), json!(driver_id));
+        }
+        input_map.insert("max_steps".to_owned(), json!(compiled.policy.max_steps));
+        input_map.insert("seed".to_owned(), json!(compiled.policy.seed));
+        let input = Value::Object(input_map);
+
+        let call_resp = host.invoke(PluginRequest::Call {
+            component: "oracle.calibrate".to_owned(),
+            input,
+        })?;
+        let PluginResponse::CallResult { value } = call_resp else {
+            return Err(ManifestError::Validation(format!(
+                "external oracle.calibrate provider {provider_id:?} returned non-CallResult response: {call_resp:?}"
+            )));
+        };
+
+        let report: ExternalCalibrationReport = serde_json::from_value(value).map_err(|err| {
+            ManifestError::Validation(format!(
+                "external oracle.calibrate provider {provider_id:?} returned malformed calibration report: {err}"
+            ))
+        })?;
+
+        validate_calibration_accounting(provider_id, &expected, &report)?;
+        let driver_label = suite.oracle_driver.as_deref().unwrap_or(provider_id);
+        if let Some(reason) = evaluate_suite_failure(
+            driver_label,
+            suite.min_kill_rate,
+            &report.killed,
+            &report.survived,
+        ) {
+            failure_reasons.push(reason);
+        }
+        all_killed.extend(report.killed);
+        all_survived.extend(report.survived);
     }
 
-    let mut input_map = serde_json::Map::new();
-    input_map.insert(
-        "calibration_mutants".to_owned(),
-        json!(compiled.policy.calibration_mutants),
-    );
-    input_map.insert("cases".to_owned(), json!(compiled.policy.cases));
-    if let Some(driver_id) = &compiled.policy.oracle_driver {
-        input_map.insert("driver".to_owned(), json!(driver_id));
-    }
-    input_map.insert("max_steps".to_owned(), json!(compiled.policy.max_steps));
-    input_map.insert("seed".to_owned(), json!(compiled.policy.seed));
-    let input = Value::Object(input_map);
-
-    let call_resp = host.invoke(PluginRequest::Call {
-        component: "oracle.calibrate".to_owned(),
-        input,
-    })?;
-    let PluginResponse::CallResult { value } = call_resp else {
-        return Err(ManifestError::Validation(format!(
-            "external oracle.calibrate provider {provider_id:?} returned non-CallResult response: {call_resp:?}"
-        )));
-    };
-
-    let report: ExternalCalibrationReport = serde_json::from_value(value).map_err(|err| {
-        ManifestError::Validation(format!(
-            "external oracle.calibrate provider {provider_id:?} returned malformed calibration report: {err}"
-        ))
-    })?;
-
-    validate_calibration_accounting(provider_id, &expected, &report)?;
-    Ok((report.killed, report.survived))
+    let passed = failure_reasons.is_empty();
+    let error = (!passed).then(|| {
+        format!(
+            "calibration gate failed closed: {}",
+            failure_reasons.join("; ")
+        )
+    });
+    Ok(CalibrationGateOutcome {
+        passed,
+        killed: all_killed,
+        survived: all_survived,
+        error,
+    })
 }
 
 fn validate_calibration_accounting(
@@ -326,6 +501,7 @@ struct ExecSummary {
     reached_states: Vec<String>,
     result: Option<Value>,
     error: Option<String>,
+    diagnostic_artifact: Option<Value>,
 }
 
 fn execute_embedded(
@@ -338,41 +514,62 @@ fn execute_embedded(
     let mut runtime = EmbeddedRuntime::new(router, compiled.binding.clone())?;
     let outcome = runtime.execute(compiled.sealed_plan.clone(), input, run_id);
 
-    let (attempts, witness, reached_states) = inspect_machine(runtime.machine(), run_id);
+    let inspected = inspect_machine(runtime.machine(), run_id);
 
     match outcome {
         Ok(ExecutionOutcome::Completed { result }) => Ok(ExecSummary {
             outcome: "completed".to_owned(),
-            attempts,
-            witness,
-            reached_states,
+            attempts: inspected.attempts,
+            witness: inspected.witness,
+            reached_states: inspected.reached_states,
             result: Some(result.value),
             error: None,
+            diagnostic_artifact: None,
         }),
-        Ok(ExecutionOutcome::CulminationInconclusive { code, reason, .. }) => Ok(ExecSummary {
-            outcome: "inconclusive".to_owned(),
-            attempts,
-            witness,
-            reached_states,
-            result: None,
-            error: Some(format!("{code}: {reason}")),
-        }),
+        Ok(ExecutionOutcome::CulminationInconclusive {
+            verdict,
+            code,
+            reason,
+            ..
+        }) => {
+            let diagnostic_artifact = decode_machine_artifact(runtime.machine(), &verdict);
+            Ok(ExecSummary {
+                outcome: "inconclusive".to_owned(),
+                attempts: inspected.attempts,
+                witness: inspected.witness,
+                reached_states: inspected.reached_states,
+                result: None,
+                error: Some(format!("{code}: {reason}")),
+                diagnostic_artifact,
+            })
+        }
         Ok(other) => Ok(ExecSummary {
             outcome: "failed".to_owned(),
-            attempts,
-            witness,
-            reached_states,
+            attempts: inspected.attempts,
+            witness: inspected.witness,
+            reached_states: inspected.reached_states,
             result: None,
             error: Some(format!("non-terminal embedded boundary: {other:?}")),
+            diagnostic_artifact: None,
         }),
-        Err(err) => Ok(ExecSummary {
-            outcome: "failed".to_owned(),
-            attempts,
-            witness,
-            reached_states,
-            result: None,
-            error: Some(err.to_string()),
-        }),
+        Err(err) => {
+            let base_msg = err.to_string();
+            let (error, diagnostic_artifact) = if let Some((failure, diag)) = inspected.failure {
+                let formatted = format_failure_error(&failure, diag.as_ref(), Some(&base_msg));
+                (Some(formatted), diag)
+            } else {
+                (Some(base_msg), None)
+            };
+            Ok(ExecSummary {
+                outcome: "failed".to_owned(),
+                attempts: inspected.attempts,
+                witness: inspected.witness,
+                reached_states: inspected.reached_states,
+                result: None,
+                error,
+                diagnostic_artifact,
+            })
+        }
     }
 }
 
@@ -396,6 +593,7 @@ fn execute_durable(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn execute_durable_with_store<S: DurableStore>(
     compiled: &CompiledManifest,
     run_id: &str,
@@ -423,77 +621,177 @@ fn execute_durable_with_store<S: DurableStore>(
 
     let response = control.submit(command);
     let (mut store, _plugin) = control.into_parts();
-    let (attempts, witness, reached_states) = match store.load_full_audit()? {
-        Some(stored) => match Machine::restore(stored.state.machine) {
-            Ok(machine) => inspect_machine(&machine, run_id),
-            Err(_) => (0, None, Vec::new()),
-        },
-        None => (0, None, Vec::new()),
+    let restored_machine = match store.load_full_audit()? {
+        Some(stored) => Machine::restore(stored.state.machine).ok(),
+        None => None,
     };
+    let inspected = restored_machine
+        .as_ref()
+        .map_or_else(InspectedMachine::default, |machine| {
+            inspect_machine(machine, run_id)
+        });
 
     match response {
         Ok(DurableResponse::RunBoundary { boundary }) => match boundary {
             DurableBoundary::Completed { result } => Ok(ExecSummary {
                 outcome: "completed".to_owned(),
-                attempts,
-                witness,
-                reached_states,
+                attempts: inspected.attempts,
+                witness: inspected.witness,
+                reached_states: inspected.reached_states,
                 result: Some(result.value),
                 error: None,
+                diagnostic_artifact: None,
             }),
-            DurableBoundary::CulminationInconclusive { code, reason, .. } => Ok(ExecSummary {
-                outcome: "inconclusive".to_owned(),
-                attempts,
-                witness,
-                reached_states,
-                result: None,
-                error: Some(format!("{code}: {reason}")),
-            }),
-            DurableBoundary::Failed { failure } => Ok(ExecSummary {
-                outcome: "failed".to_owned(),
-                attempts,
-                witness,
-                reached_states,
-                result: None,
-                error: Some(format!(
-                    "{:?} ({}): {}",
-                    failure.class, failure.code, failure.detail.artifact_id
-                )),
-            }),
+            DurableBoundary::CulminationInconclusive {
+                verdict,
+                code,
+                reason,
+                ..
+            } => {
+                let diagnostic_artifact = restored_machine
+                    .as_ref()
+                    .and_then(|machine| decode_machine_artifact(machine, &verdict));
+                Ok(ExecSummary {
+                    outcome: "inconclusive".to_owned(),
+                    attempts: inspected.attempts,
+                    witness: inspected.witness,
+                    reached_states: inspected.reached_states,
+                    result: None,
+                    error: Some(format!("{code}: {reason}")),
+                    diagnostic_artifact,
+                })
+            }
+            DurableBoundary::Failed { failure } => {
+                let diagnostic_artifact = restored_machine
+                    .as_ref()
+                    .and_then(|machine| decode_machine_artifact(machine, &failure.detail))
+                    .or_else(|| inspected.failure.and_then(|(_, diag)| diag));
+                let error = Some(format_failure_error(
+                    &failure,
+                    diagnostic_artifact.as_ref(),
+                    None,
+                ));
+                Ok(ExecSummary {
+                    outcome: "failed".to_owned(),
+                    attempts: inspected.attempts,
+                    witness: inspected.witness,
+                    reached_states: inspected.reached_states,
+                    result: None,
+                    error,
+                    diagnostic_artifact,
+                })
+            }
             other => Ok(ExecSummary {
                 outcome: "failed".to_owned(),
-                attempts,
-                witness,
-                reached_states,
+                attempts: inspected.attempts,
+                witness: inspected.witness,
+                reached_states: inspected.reached_states,
                 result: None,
                 error: Some(format!("non-terminal durable boundary: {other:?}")),
+                diagnostic_artifact: None,
             }),
         },
         Ok(other) => Ok(ExecSummary {
             outcome: "failed".to_owned(),
-            attempts,
-            witness,
-            reached_states,
+            attempts: inspected.attempts,
+            witness: inspected.witness,
+            reached_states: inspected.reached_states,
             result: None,
             error: Some(format!("unexpected durable response: {other:?}")),
+            diagnostic_artifact: None,
         }),
-        Err(err) => Ok(ExecSummary {
-            outcome: "failed".to_owned(),
-            attempts,
-            witness,
-            reached_states,
-            result: None,
-            error: Some(err.to_string()),
-        }),
+        Err(err) => {
+            let base_msg = err.to_string();
+            let (error, diagnostic_artifact) = if let Some((failure, diag)) = inspected.failure {
+                let formatted = format_failure_error(&failure, diag.as_ref(), Some(&base_msg));
+                (Some(formatted), diag)
+            } else {
+                (Some(base_msg), None)
+            };
+            Ok(ExecSummary {
+                outcome: "failed".to_owned(),
+                attempts: inspected.attempts,
+                witness: inspected.witness,
+                reached_states: inspected.reached_states,
+                result: None,
+                error,
+                diagnostic_artifact,
+            })
+        }
     }
 }
 
-fn inspect_machine(
-    machine: &Machine,
-    run_id: &str,
-) -> (u32, Option<CulminationWitness>, Vec<String>) {
+#[derive(Default)]
+struct InspectedMachine {
+    attempts: u32,
+    witness: Option<CulminationWitness>,
+    reached_states: Vec<String>,
+    failure: Option<(RunFailure, Option<Value>)>,
+}
+
+fn decode_machine_artifact(machine: &Machine, reference: &ArtifactRef) -> Option<Value> {
+    let record = machine.artifact(reference)?;
+    decode_strict_json_value(&record.bytes).ok()
+}
+
+fn format_failure_error(
+    failure: &RunFailure,
+    diagnostic: Option<&Value>,
+    context_msg: Option<&str>,
+) -> String {
+    if let Some(diag) = diagnostic {
+        if let Ok(CriterionVerdict::Violated {
+            fingerprint,
+            counterexample,
+            diagnostics,
+        }) = serde_json::from_value::<CriterionVerdict>(diag.clone())
+        {
+            let header = context_msg.map_or_else(
+                || format!("{:?} ({})", failure.class, failure.code),
+                str::to_owned,
+            );
+            let fp = format!(
+                "[law={}, checkpoint={}, code={}]",
+                fingerprint.law, fingerprint.checkpoint, fingerprint.code
+            );
+            let note = diagnostics
+                .filter(|s| !s.is_empty())
+                .map_or_else(String::new, |s| format!(" {s}"));
+            let ce = serde_json::to_string(&counterexample).unwrap_or_default();
+            return format!(
+                "{header}: {fp}{note}; counterexample={ce} (artifact {})",
+                failure.detail.artifact_id
+            );
+        }
+        if let Some(obj) = diag.as_object()
+            && let Some(code) = obj.get("code").and_then(Value::as_str)
+            && let Some(message) = obj.get("message").and_then(Value::as_str)
+        {
+            return format!(
+                "{:?} ({code}): {message} (artifact {})",
+                failure.class, failure.detail.artifact_id
+            );
+        }
+        let raw = serde_json::to_string(diag).unwrap_or_default();
+        return format!(
+            "{:?} ({}): {raw} (artifact {})",
+            failure.class, failure.code, failure.detail.artifact_id
+        );
+    }
+    context_msg.map_or_else(
+        || {
+            format!(
+                "{:?} ({}): {}",
+                failure.class, failure.code, failure.detail.artifact_id
+            )
+        },
+        str::to_owned,
+    )
+}
+
+fn inspect_machine(machine: &Machine, run_id: &str) -> InspectedMachine {
     let Some(run) = machine.projection().runs.get(run_id) else {
-        return (0, None, Vec::new());
+        return InspectedMachine::default();
     };
     let mut max_attempt = 0_u32;
     let mut witness: Option<CulminationWitness> = None;
@@ -518,7 +816,20 @@ fn inspect_machine(
         }
     }
 
-    (max_attempt, witness, reached.into_iter().collect())
+    let failure = match &run.execution_status {
+        RunExecutionStatus::Failed { failure } => {
+            let decoded = decode_machine_artifact(machine, &failure.detail);
+            Some((failure.clone(), decoded))
+        }
+        _ => None,
+    };
+
+    InspectedMachine {
+        attempts: max_attempt,
+        witness,
+        reached_states: reached.into_iter().collect(),
+        failure,
+    }
 }
 
 /// Deterministic in-memory logical Clock authority used by `telic apply --store ...`.
