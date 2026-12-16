@@ -463,12 +463,12 @@ impl DirectoryStore {
         ))
     }
 
-    fn claim(&self) -> DurableResult<File> {
+    fn claim(&self) -> DurableResult<NamedLock> {
         require_writable_directory_layout(&self.root)?;
         acquire_writer_lock(&self.root.join("head.lock"), false)
     }
 
-    fn claim_objects(&self) -> DurableResult<File> {
+    fn claim_objects(&self) -> DurableResult<NamedLock> {
         require_writable_directory_layout(&self.root)?;
         acquire_named_lock(
             &self.root.join(OBJECT_LOCK_FILE),
@@ -2379,7 +2379,30 @@ fn configure_no_follow(options: &mut OpenOptions, nonblocking: bool) {
     let _ = nonblocking;
 }
 
-fn acquire_writer_lock(path: &Path, initializer: bool) -> DurableResult<File> {
+struct NamedLock(Option<File>);
+
+impl NamedLock {
+    const fn new(file: File) -> Self {
+        Self(Some(file))
+    }
+
+    fn unlock(mut self) -> std::io::Result<()> {
+        match self.0.take() {
+            Some(file) => FileExt::unlock(&file),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for NamedLock {
+    fn drop(&mut self) {
+        if let Some(file) = self.0.take() {
+            let _ = FileExt::unlock(&file);
+        }
+    }
+}
+
+fn acquire_writer_lock(path: &Path, initializer: bool) -> DurableResult<NamedLock> {
     acquire_named_lock(
         path,
         if initializer {
@@ -2399,7 +2422,7 @@ fn acquire_named_lock(
     path: &Path,
     available: &'static str,
     active: &'static str,
-) -> DurableResult<File> {
+) -> DurableResult<NamedLock> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
             return Err(unsupported_generation(
@@ -2426,7 +2449,7 @@ fn acquire_named_lock(
         ));
     }
     match FileExt::try_lock(&lock) {
-        Ok(()) => Ok(lock),
+        Ok(()) => Ok(NamedLock::new(lock)),
         Err(TryLockError::WouldBlock) => Err(DurableError::Conflict {
             expected: Some(available.to_owned()),
             current: Some(active.to_owned()),
@@ -2435,18 +2458,23 @@ fn acquire_named_lock(
     }
 }
 
-fn finish_locked_operation<T>(lock: File, operation: DurableResult<T>) -> DurableResult<T> {
-    let unlock = FileExt::unlock(&lock).map_err(|error| substrate(LOCK_RELEASE_IO_CODE, error));
-    drop(lock);
+fn finish_locked_operation<T>(lock: NamedLock, operation: DurableResult<T>) -> DurableResult<T> {
+    let unlock = lock
+        .unlock()
+        .map_err(|error| substrate(LOCK_RELEASE_IO_CODE, error));
     match operation {
         Ok(value) => unlock.map(|()| value),
         Err(error) => Err(error),
     }
 }
 
-fn finish_publishing_operation<T>(lock: File, operation: DurableResult<T>) -> DurableResult<T> {
-    let unlock = FileExt::unlock(&lock).map_err(|error| substrate(LOCK_RELEASE_IO_CODE, error));
-    drop(lock);
+fn finish_publishing_operation<T>(
+    lock: NamedLock,
+    operation: DurableResult<T>,
+) -> DurableResult<T> {
+    let unlock = lock
+        .unlock()
+        .map_err(|error| substrate(LOCK_RELEASE_IO_CODE, error));
     match operation {
         Ok(value) => unlock
             .map(|()| value)

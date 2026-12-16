@@ -159,8 +159,42 @@ struct StoreDirectories {
 }
 
 #[derive(Debug)]
-struct RetentionClaim {
+struct LockedFile {
     file: File,
+}
+
+impl LockedFile {
+    const fn new(file: File) -> Self {
+        Self { file }
+    }
+}
+
+impl std::ops::Deref for LockedFile {
+    type Target = File;
+
+    fn deref(&self) -> &Self::Target {
+        &self.file
+    }
+}
+
+impl std::ops::DerefMut for LockedFile {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.file
+    }
+}
+
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        // Release the open-file-description flock before closing the descriptor
+        // so a concurrent thread between fork() and execve() cannot temporarily
+        // keep f_count > 0 and retain the lock across re-acquisition.
+        let _ = FileExt::unlock(&self.file);
+    }
+}
+
+#[derive(Debug)]
+struct RetentionClaim {
+    file: LockedFile,
     family: ResourceRetentionFamily,
     deleted: bool,
 }
@@ -792,7 +826,7 @@ impl FsResourceStore {
         Ok(format!("{}.data", Self::upload_key(upload_id)?))
     }
 
-    fn claim(&self, upload_id: &str) -> ResourceResult<File> {
+    fn claim(&self, upload_id: &str) -> ResourceResult<LockedFile> {
         self.ensure_writable()?;
         let lock = open_regular_at(
             &self.directories.locks,
@@ -801,7 +835,7 @@ impl FsResourceStore {
             true,
         )?;
         match FileExt::try_lock(&lock) {
-            Ok(()) => Ok(lock),
+            Ok(()) => Ok(LockedFile::new(lock)),
             Err(TryLockError::WouldBlock) => Err(conflict(
                 "filesystem_lock_busy",
                 format!("filesystem upload {upload_id} has an active writer"),
@@ -834,9 +868,10 @@ impl FsResourceStore {
             ));
         }
         let lock_name = Self::retention_lock_name(family)?;
-        let mut file = open_regular_at(&self.directories.locks, &lock_name, true, true)?;
+        let file = open_regular_at(&self.directories.locks, &lock_name, true, true)?;
         match FileExt::try_lock(&file) {
             Ok(()) => {
+                let mut file = LockedFile::new(file);
                 let deleted = Self::retention_tombstone(&mut file)?;
                 Ok(RetentionClaim {
                     file,
@@ -923,7 +958,7 @@ impl FsResourceStore {
         format!("{}.json", Self::catalog_token(namespace, key))
     }
 
-    fn claim_catalog(&self, namespace: &str, key: &str) -> ResourceResult<File> {
+    fn claim_catalog(&self, namespace: &str, key: &str) -> ResourceResult<LockedFile> {
         let token = Self::catalog_token(namespace, key);
         self.ensure_writable()?;
         let lock = open_regular_at(
@@ -933,7 +968,7 @@ impl FsResourceStore {
             true,
         )?;
         match FileExt::try_lock(&lock) {
-            Ok(()) => Ok(lock),
+            Ok(()) => Ok(LockedFile::new(lock)),
             Err(TryLockError::WouldBlock) => Err(conflict(
                 "filesystem_lock_busy",
                 format!("filesystem catalog record {namespace}/{key} has an active writer"),
@@ -964,7 +999,7 @@ impl FsResourceStore {
     fn claim_manifest_index(
         &self,
         descriptor: &ResourceManifestDescriptor,
-    ) -> ResourceResult<File> {
+    ) -> ResourceResult<LockedFile> {
         let key = Self::manifest_key(descriptor)?;
         self.ensure_writable()?;
         let lock = open_regular_at(
@@ -974,7 +1009,7 @@ impl FsResourceStore {
             true,
         )?;
         match FileExt::try_lock(&lock) {
-            Ok(()) => Ok(lock),
+            Ok(()) => Ok(LockedFile::new(lock)),
             Err(TryLockError::WouldBlock) => Err(conflict(
                 "filesystem_manifest_conflict",
                 format!("filesystem manifest index {key} has an active writer"),
@@ -3331,8 +3366,8 @@ fn initialize_layout_marker(root: &File) -> ResourceResult<()> {
     )
     .map_err(substrate)?;
     let initializer = file_from_fd(initializer_descriptor);
-    match FileExt::try_lock(&initializer) {
-        Ok(()) => {}
+    let _initializer = match FileExt::try_lock(&initializer) {
+        Ok(()) => LockedFile::new(initializer),
         Err(TryLockError::WouldBlock) => {
             return Err(conflict(
                 "filesystem_layout_conflict",
@@ -3340,7 +3375,7 @@ fn initialize_layout_marker(root: &File) -> ResourceResult<()> {
             ));
         }
         Err(TryLockError::Error(error)) => return Err(substrate(error)),
-    }
+    };
 
     if entry_exists(root, PHYSICAL_LAYOUT_MARKER)? {
         let marker_size = open_regular_at(root, PHYSICAL_LAYOUT_MARKER, false, false)?

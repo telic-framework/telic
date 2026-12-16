@@ -2312,3 +2312,101 @@ fn find_unique_nested_path(root: &Path, name: &str) -> std::path::PathBuf {
     assert_eq!(paths.len(), 1, "expected one nested physical path {name}");
     paths.into_iter().next().expect("one nested path exists")
 }
+
+#[cfg(unix)]
+#[test]
+fn concurrent_subprocess_spawns_do_not_retain_transient_filesystem_locks() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let directory = tempdir().expect("temporary directory");
+    let store_root = directory.path().join("store");
+    let import_source = directory.path().join("import-source");
+    create_single_directory_chain(&import_source, 16);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let spawned = Arc::new(AtomicUsize::new(0));
+    let mut spawners = Vec::new();
+    for _ in 0..2 {
+        let stop = Arc::clone(&stop);
+        let spawned = Arc::clone(&spawned);
+        spawners.push(thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let status = Command::new("/bin/sh")
+                    .args(["-c", ":"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .expect("short-lived child spawns");
+                assert!(status.success(), "short-lived child exits cleanly");
+                spawned.fetch_add(1, Ordering::Relaxed);
+            }
+        }));
+    }
+
+    while spawned.load(Ordering::Relaxed) == 0 {
+        thread::yield_now();
+    }
+
+    let mut store =
+        FsResourceStore::open(&store_root, "fs:fork-exec-race").expect("store initializes");
+    for iteration in 0..48_u32 {
+        let reopened =
+            FsResourceStore::open(&store_root, "fs:fork-exec-race").expect("layout lock releases");
+        drop(reopened);
+
+        let payload = format!("fork-exec-payload-{iteration}").into_bytes();
+        let intent = ResourceWriteIntent {
+            write_id: format!("write:fork-exec-{iteration}"),
+            shape: ResourceShape::Object,
+            media_type: "text/plain".to_owned(),
+            annotations: BTreeMap::new(),
+        };
+        let session = store
+            .begin_write(&intent)
+            .expect("upload lock does not spuriously contend during begin_write");
+        store
+            .write_chunk(&session, 0, &payload[..8])
+            .expect("upload lock releases before first write_chunk");
+        store
+            .write_chunk(&session, 8, &payload[8..])
+            .expect("upload lock releases before second write_chunk");
+        let publication = store
+            .commit_write(&session)
+            .expect("upload and retention locks release before commit_write");
+
+        let catalog_record = ResourceCatalogRecord::new(
+            "test.catalog.fork-exec/1",
+            format!("key-{iteration}"),
+            payload.clone(),
+        )
+        .expect("catalog record builds");
+        store
+            .put_catalog_record(&catalog_record)
+            .expect("catalog lock acquires cleanly");
+        store
+            .put_catalog_record(&catalog_record)
+            .expect("catalog lock releases before immediate replay put");
+
+        let target = ResourceDeletionTarget::from_publication(&publication)
+            .expect("deletion target derives");
+        store
+            .delete_and_verify_absent(&target)
+            .expect("retention lock releases before deletion");
+    }
+
+    let imported = store
+        .import_directory(&import_source, "import:fork-exec-chain")
+        .expect("recursive directory import never hits spurious filesystem_lock_busy");
+    let replayed = store
+        .import_directory(&import_source, "import:fork-exec-chain")
+        .expect("recursive directory import replay succeeds under concurrent spawns");
+    assert_eq!(replayed, imported);
+
+    stop.store(true, Ordering::Relaxed);
+    for spawner in spawners {
+        spawner.join().expect("spawner thread joins cleanly");
+    }
+    assert!(spawned.load(Ordering::Relaxed) > 0);
+}

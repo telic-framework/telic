@@ -4917,24 +4917,23 @@ mod tests {
             mut options: PutOptions,
         ) -> object_store::Result<PutResult> {
             if let PutMode::Update(expected) = &options.mode {
+                struct CasLockGuard<'a>(&'a std::fs::File);
+
+                impl Drop for CasLockGuard<'_> {
+                    fn drop(&mut self) {
+                        let _ = <std::fs::File as fs4::FileExt>::unlock(self.0);
+                    }
+                }
+
                 <std::fs::File as fs4::FileExt>::lock(&self.cas_lock).map_err(|error| {
                     ObjectError::Generic {
                         store: "persistent conditional local test store",
                         source: Box::new(error),
                     }
                 })?;
-                let current = self.inner.head(location).await;
-                let current = match current {
-                    Ok(current) => current,
-                    Err(error) => {
-                        <std::fs::File as fs4::FileExt>::unlock(&self.cas_lock)
-                            .expect("persistent CAS lock releases after read failure");
-                        return Err(error);
-                    }
-                };
+                let cas_guard = CasLockGuard(&self.cas_lock);
+                let current = self.inner.head(location).await?;
                 if current.e_tag != expected.e_tag || current.version != expected.version {
-                    <std::fs::File as fs4::FileExt>::unlock(&self.cas_lock)
-                        .expect("persistent CAS lock releases");
                     return Err(ObjectError::Precondition {
                         path: location.to_string(),
                         source: "test backend conditional version changed".into(),
@@ -4942,8 +4941,7 @@ mod tests {
                 }
                 options.mode = PutMode::Overwrite;
                 let result = self.inner.put_opts(location, payload, options).await;
-                <std::fs::File as fs4::FileExt>::unlock(&self.cas_lock)
-                    .expect("persistent CAS lock releases");
+                drop(cas_guard);
                 let result = result?;
                 self.maybe_block_after_first_part(location);
                 return Ok(result);
