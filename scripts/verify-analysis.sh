@@ -126,6 +126,7 @@ case "${1:-}" in
       --output-path "$OUTPUT_DIR/coverage-plugins.json" \
       --fail-under-lines 72 \
       --fail-under-regions 72
+    require_nonempty_artifact "$OUTPUT_DIR/coverage-plugins.json"
     ;;
   mutation)
     require_mutants
@@ -171,7 +172,7 @@ case "${1:-}" in
   mutation-plugins)
     require_mutants
     mkdir -p "$OUTPUT_DIR/mutation-plugins"
-    http_mutation_filter='SqliteHttpSignalDriver.*receive|SqliteHttpSignalDriver.*acknowledge|receive_durable_signal|register_waiter|unregister_waiter|notify_waiters|read_acknowledged|persist_request|decode_request|require_current_http_spool|initialize_empty_http_spool'
+    http_mutation_filter='SqliteHttpSignalDriver.*receive|SqliteHttpSignalDriver.*acknowledge|receive_durable_signal|register_waiter|unregister_waiter|notify_waiters|read_acknowledged|prepare_signal|persist_prepared_request|decode_request|require_current_http_spool|initialize_empty_http_spool'
     timer_mutation_filter='schedule|SqliteTimerDriver.*receive|SqliteTimerDriver.*acknowledge|initialize_or_require_timer_store|initialize_empty_timer_store|require_current_timer_schema'
     require_mutant_inventory \
       telic-activation-http \
@@ -185,7 +186,8 @@ case "${1:-}" in
       decode_request \
       initialize_empty_http_spool \
       require_current_http_spool \
-      persist_request
+      prepare_signal \
+      persist_prepared_request
     require_mutant_inventory \
       telic-activation-timer \
       "$timer_mutation_filter" \

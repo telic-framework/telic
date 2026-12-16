@@ -1723,7 +1723,9 @@ mod tests {
                 .expect("request builds"),
         ));
 
-        barrier.persisted.wait().await;
+        tokio::time::timeout(Duration::from_secs(2), barrier.persisted.wait())
+            .await
+            .expect("request persists before acknowledgement");
         let targets = BTreeSet::from([test_wait_id("lost-wakeup")]);
         driver
             .connection
@@ -1736,7 +1738,9 @@ mod tests {
         driver
             .acknowledge("activation:lost-wakeup")
             .expect("activation acknowledges before registration");
-        barrier.release.wait().await;
+        tokio::time::timeout(Duration::from_secs(2), barrier.release.wait())
+            .await
+            .expect("persisted request releases after acknowledgement");
 
         let response = tokio::time::timeout(Duration::from_secs(2), response)
             .await
@@ -1805,7 +1809,9 @@ mod tests {
         driver
             .acknowledge("activation:concurrent-waiters")
             .expect("activation acknowledges exactly once");
-        barrier.release.wait().await;
+        tokio::time::timeout(Duration::from_secs(2), barrier.release.wait())
+            .await
+            .expect("persisted requests release after acknowledgement");
 
         for response in [first, second] {
             let response = tokio::time::timeout(Duration::from_secs(2), response)

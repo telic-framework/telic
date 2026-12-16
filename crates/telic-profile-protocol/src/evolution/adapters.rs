@@ -784,3 +784,170 @@ impl ShadowComparison {
             && self.shadow_plan == shadow
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use telic_core::{MAX_EXACT_INTEGER, ROOT_SCOPE_ID, artifact_ref, plan_invocation_id};
+    use telic_durable_protocol::{CONTINUATION_STATE_VERSION, ContinuationStatus, FrameState};
+
+    use super::*;
+    use crate::evolution::EvolutionError;
+
+    fn sample_continuation(epoch: u64) -> Continuation {
+        let run_id = "run-safe-point-1".to_owned();
+        let plan_id = content_id("telic.test-plan/1", &"plan-1").unwrap();
+        let binding = artifact_ref("telic.execution-binding/1", b"binding-1").unwrap();
+        let input = artifact_ref("telic.component-output/1", b"{}").unwrap();
+        let state = artifact_ref("telic.component-output/1", b"{\"step\":1}").unwrap();
+        let invocation_id = plan_invocation_id(&run_id, &plan_id, "main", &[]).unwrap();
+        Continuation {
+            continuation_version: CONTINUATION_STATE_VERSION.to_owned(),
+            run_id,
+            plan_id,
+            binding_context: binding.artifact_id,
+            frames: vec![FrameState {
+                definition_id: "main".to_owned(),
+                invocation_id,
+                invocation_path: Vec::new(),
+                scope_id: ROOT_SCOPE_ID.to_owned(),
+                input,
+                region_path: Vec::new(),
+                next_step: 0,
+                locals: BTreeMap::new(),
+                scope_phase: None,
+            }],
+            state: Some(state),
+            wait_set: BTreeSet::new(),
+            scope_stack: vec![ROOT_SCOPE_ID.to_owned()],
+            epoch,
+            execution_fence: 3,
+            execution_claim: None,
+            status: ContinuationStatus::Ready,
+        }
+    }
+
+    #[test]
+    fn migration_safe_point_verify_checks_each_envelope_field_and_exact_epoch_bound() {
+        let domain_revision = content_id("telic.test-state-root/1", &"rev-1").unwrap();
+        let max_continuation = sample_continuation(MAX_EXACT_INTEGER);
+        let safe_point =
+            MigrationSafePoint::new(domain_revision.clone(), &max_continuation).unwrap();
+        safe_point.verify().unwrap();
+
+        let assert_malformed = |mutate: fn(&mut MigrationSafePoint)| {
+            let mut candidate = safe_point.clone();
+            mutate(&mut candidate);
+            assert!(matches!(
+                candidate.verify(),
+                Err(EvolutionError::Validation(message))
+                    if message == "migration safe-point proof is malformed"
+            ));
+        };
+
+        assert_malformed(|sp| sp.safe_point_version = "telic.migration-safe-point/99".to_owned());
+        assert_malformed(|sp| sp.safe_point_id = "not-a-content-id".to_owned());
+        assert_malformed(|sp| sp.domain_revision = "not-a-content-id".to_owned());
+        assert_malformed(|sp| sp.plan_id = "not-a-content-id".to_owned());
+        assert_malformed(|sp| sp.binding_context = "not-a-content-id".to_owned());
+        assert_malformed(|sp| sp.continuation_digest = "not-a-digest".to_owned());
+
+        let mut above_max = safe_point.clone();
+        above_max.epoch = MAX_EXACT_INTEGER + 1;
+        assert!(matches!(
+            above_max.verify(),
+            Err(EvolutionError::Validation(message))
+                if message == "migration safe-point proof is malformed"
+        ));
+
+        let mut wrong_id = safe_point;
+        wrong_id.safe_point_id = content_id("telic.test-safe-point/1", &"forged").unwrap();
+        assert!(matches!(
+            wrong_id.verify(),
+            Err(EvolutionError::Validation(message))
+                if message == "migration safe-point identity does not match its content"
+        ));
+    }
+
+    #[test]
+    fn migration_safe_point_verify_source_continuation_rejects_each_single_field_drift() {
+        let domain_revision = content_id("telic.test-state-root/1", &"rev-2").unwrap();
+        let continuation = sample_continuation(7);
+        let safe_point = MigrationSafePoint::new(domain_revision, &continuation).unwrap();
+        safe_point
+            .verify_source_continuation(&continuation)
+            .unwrap();
+
+        let mut wrong_run = continuation.clone();
+        wrong_run.run_id = "run-safe-point-other".to_owned();
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_run),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let mut wrong_plan = continuation.clone();
+        wrong_plan.plan_id = content_id("telic.test-plan/1", &"plan-other").unwrap();
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_plan),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let mut wrong_binding = continuation.clone();
+        wrong_binding.binding_context = artifact_ref("telic.execution-binding/1", b"binding-other")
+            .unwrap()
+            .artifact_id;
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_binding),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let mut wrong_epoch = continuation.clone();
+        wrong_epoch.epoch = 8;
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_epoch),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let mut wrong_state = continuation.clone();
+        wrong_state.state =
+            Some(artifact_ref("telic.component-output/1", b"{\"step\":2}").unwrap());
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_state),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let mut wrong_digest_only = continuation.clone();
+        wrong_digest_only.execution_fence += 1;
+        assert!(matches!(
+            safe_point.verify_source_continuation(&wrong_digest_only),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        // Forged self-consistent safe-point envelopes keeping `continuation_digest` equal to
+        // `canonical_digest(&continuation)` must still fail when any single duplicated header field drifts.
+        let assert_forged_field_rejected = |mutate: fn(&mut MigrationSafePoint)| {
+            let mut forged = safe_point.clone();
+            mutate(&mut forged);
+            forged.safe_point_id = forged.derived_id().unwrap();
+            forged.verify().unwrap();
+            assert!(matches!(
+                forged.verify_source_continuation(&continuation),
+                Err(EvolutionError::Conflict(_))
+            ));
+        };
+        assert_forged_field_rejected(|sp| sp.run_id = "run-safe-point-forged".to_owned());
+        assert_forged_field_rejected(|sp| {
+            sp.plan_id = content_id("telic.test-plan/1", &"plan-forged").unwrap();
+        });
+        assert_forged_field_rejected(|sp| {
+            sp.binding_context = artifact_ref("telic.execution-binding/1", b"binding-forged")
+                .unwrap()
+                .artifact_id;
+        });
+        assert_forged_field_rejected(|sp| sp.epoch = 99);
+        assert_forged_field_rejected(|sp| {
+            sp.state = Some(artifact_ref("telic.component-output/1", b"{\"forged\":1}").unwrap());
+        });
+    }
+}

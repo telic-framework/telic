@@ -5566,6 +5566,14 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         use std::time::{Duration, Instant};
 
+        struct RestoreUmask(Mode);
+
+        impl Drop for RestoreUmask {
+            fn drop(&mut self) {
+                umask(self.0);
+            }
+        }
+
         let Some(mask) = std::env::var_os("TELIC_TEST_PROCESS_UMASK") else {
             return;
         };
@@ -5583,7 +5591,7 @@ mod tests {
         let mut config = ProcessExecutorConfig::new(shell_executable(), runtime_closure());
         config.working_directory = Some(source.path().to_path_buf());
         let executor = ProcessExecutor::new(config).expect("executor captures source");
-        umask(Mode::from_bits_truncate(mask));
+        let _restore_umask = RestoreUmask(umask(Mode::from_bits_truncate(mask)));
         let deadline = Instant::now() + Duration::from_secs(10);
         let invocation = executor
             .materialize_invocation(deadline)

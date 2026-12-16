@@ -557,6 +557,13 @@ class ChangeRoutingTests(unittest.TestCase):
         ):
             self.assertNotIn(retired, route)
 
+    def test_plugin_mutation_route_targets_production_http_persistence_inventory(self) -> None:
+        script = (ROOT / "scripts" / "verify-analysis.sh").read_text(encoding="utf-8")
+        route = script.split("mutation-plugins)", 1)[1].split(";;", 1)[0]
+        self.assertIn("prepare_signal", route)
+        self.assertIn("persist_prepared_request", route)
+        self.assertNotIn("persist_request", route)
+
     def test_m4_coverage_has_an_independent_nonempty_artifact(self) -> None:
         script = (ROOT / "scripts" / "verify-analysis.sh").read_text(encoding="utf-8")
         route = script.split("coverage)", 1)[1].split(";;", 1)[0]
@@ -574,6 +581,11 @@ class ChangeRoutingTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn(".cache/test-analysis/coverage-evolution-m4.json", workflow)
+        plugins_route = script.split("coverage-plugins)", 1)[1].split(";;", 1)[0]
+        self.assertIn(
+            'require_nonempty_artifact "$OUTPUT_DIR/coverage-plugins.json"',
+            plugins_route,
+        )
 
     def test_release_scripts_select_their_package_and_security_witnesses(self) -> None:
         npm_suites, _ = HARNESS.select_suites(["scripts/npm_release.py"])

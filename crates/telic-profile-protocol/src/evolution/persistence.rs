@@ -1277,12 +1277,19 @@ pub fn reduce_evolution_selection(
             "prepared selection produced a non-selection Evolution outcome".to_owned(),
         ));
     };
-    if pin.occurrence_id != occurrence_id
-        || pin.selection_id != selection_id
-        || pin.decision_id != decision_id
-        || pin.plan_id != plan.plan_id
-        || pin.execution_binding != execution_binding_ref
-    {
+    if (
+        pin.occurrence_id.as_str(),
+        pin.selection_id.as_str(),
+        pin.decision_id.as_str(),
+        pin.plan_id.as_str(),
+        &pin.execution_binding,
+    ) != (
+        occurrence_id.as_str(),
+        selection_id.as_str(),
+        decision_id.as_str(),
+        plan.plan_id.as_str(),
+        &execution_binding_ref,
+    ) {
         return Err(EvolutionError::Conflict(
             "selection result changed its prepared exact lineage".to_owned(),
         ));
@@ -7751,5 +7758,1016 @@ mod tests {
         let restored = restore_historical_relink(&mut fixture);
         let cycled_decision = cycle_historical_relink(&mut fixture, &restored);
         assert_retained_historical_relink(&fixture, &restored, &cycled_decision);
+    }
+
+    fn quiescent_continuation(
+        run_id: &str,
+        plan_id: &str,
+        binding_context: &str,
+        epoch: u64,
+        state: ArtifactRef,
+    ) -> telic_durable_protocol::Continuation {
+        let input = telic_core::artifact_ref("telic.component-output/1", b"{\"in\":1}").unwrap();
+        let invocation_id = telic_core::plan_invocation_id(run_id, plan_id, "main", &[]).unwrap();
+        telic_durable_protocol::Continuation {
+            continuation_version: telic_durable_protocol::CONTINUATION_STATE_VERSION.to_owned(),
+            run_id: run_id.to_owned(),
+            plan_id: plan_id.to_owned(),
+            binding_context: binding_context.to_owned(),
+            frames: vec![telic_durable_protocol::FrameState {
+                definition_id: "main".to_owned(),
+                invocation_id,
+                invocation_path: Vec::new(),
+                scope_id: telic_core::ROOT_SCOPE_ID.to_owned(),
+                input,
+                region_path: Vec::new(),
+                next_step: 0,
+                locals: BTreeMap::new(),
+                scope_phase: None,
+            }],
+            state: Some(state),
+            wait_set: BTreeSet::new(),
+            scope_stack: vec![telic_core::ROOT_SCOPE_ID.to_owned()],
+            epoch,
+            execution_fence: 5,
+            execution_claim: None,
+            status: telic_durable_protocol::ContinuationStatus::Ready,
+        }
+    }
+
+    fn distinct_execution_binding_record(plan: &SealedPlan, provider_id: &str) -> ArtifactRecord {
+        let binding = telic_runtime::ExecutionBinding {
+            version: telic_runtime::EXECUTION_BINDING_VERSION.to_owned(),
+            context: telic_runtime::BindingContextDescriptor {
+                version: telic_runtime::RUNTIME_COMPOSITION_VERSION.to_owned(),
+                providers: vec![telic_runtime::RuntimeProviderDescriptor {
+                    version: telic_runtime::RUNTIME_COMPOSITION_VERSION.to_owned(),
+                    provider_id: provider_id.to_owned(),
+                    implementation: telic_runtime::RuntimeImplementation {
+                        implementation_id: "test-impl".to_owned(),
+                        revision: "rev-1".to_owned(),
+                    },
+                    provides: Vec::new(),
+                    requires: Vec::new(),
+                    properties: BTreeMap::new(),
+                    configuration_schema_digest: format!("sha256:{}", "1".repeat(64)),
+                    configuration_fingerprint: format!("sha256:{}", "2".repeat(64)),
+                }],
+            },
+            components: BTreeMap::new(),
+            effects: BTreeMap::new(),
+        };
+        binding.verify().unwrap();
+        binding.admit_plan(plan).unwrap();
+        let bytes = binding.canonical_bytes().unwrap();
+        ArtifactRecord {
+            reference: telic_core::artifact_ref(telic_runtime::EXECUTION_BINDING_VERSION, &bytes)
+                .unwrap(),
+            bytes,
+        }
+    }
+
+    #[test]
+    fn incompatible_dependent_relink_leaves_template_current_and_plan_unmodified() {
+        let schema = json!({"type": "string"});
+        let mut authority = TestAuthority::new();
+        publish_review_definition(
+            &mut authority,
+            "publish-review-v1",
+            schema.clone(),
+            json!("v1"),
+        );
+        let registered = authority.submit(
+            &EvolutionPersistenceCommand::new(
+                "evolution-main",
+                LiveEvolutionCommand::RegisterTemplate {
+                    control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+                    command_id: "register-review".to_owned(),
+                    template: review_template(schema.clone()),
+                },
+            )
+            .unwrap(),
+        );
+        let LiveEvolutionOutcome::TemplateRegistered { linked } = &registered.receipt.outcome
+        else {
+            panic!("template registration returned the wrong outcome")
+        };
+        let initial_plan_id = linked.plan.plan_id.clone();
+
+        // Publish a same-schema revision that adds a reachable Wait so relink compatibility fails.
+        let incompatible_def = Definition {
+            id: "review".to_owned(),
+            input_schema: schema.clone(),
+            output_schema: schema,
+            body: Region {
+                steps: vec![Step {
+                    id: "wait-approval".to_owned(),
+                    operation: Operation::Wait {
+                        wait: telic_core::WaitSpec::Signal {
+                            key: "approval".to_owned(),
+                            consume_once: true,
+                        },
+                        bind: None,
+                    },
+                }],
+                result: Expression::Literal { value: json!("v2") },
+            },
+        };
+        let postcondition = authority.submit(
+            &EvolutionPersistenceCommand::new(
+                "evolution-main",
+                LiveEvolutionCommand::PublishAndRelink {
+                    control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+                    command_id: "publish-review-incompatible".to_owned(),
+                    publication: super::super::LivePublicationCommand {
+                        logical_ref: "review-flow".to_owned(),
+                        definition: incompatible_def,
+                        references: Vec::new(),
+                        evidence: publication_evidence("incompatible-v2"),
+                        mode: RolloutMode::Active,
+                    },
+                },
+            )
+            .unwrap(),
+        );
+        postcondition.verify().unwrap();
+        let LiveEvolutionOutcome::PublicationApplied { receipt } = &postcondition.receipt.outcome
+        else {
+            panic!("publication returned wrong outcome")
+        };
+        assert_eq!(receipt.updates.len(), 1);
+        assert!(!receipt.updates[0].advanced);
+        assert_eq!(receipt.updates[0].previous_plan_id, initial_plan_id);
+        assert_eq!(receipt.updates[0].current_plan_id, initial_plan_id);
+        assert!(receipt.updates[0].decision_id.is_none());
+        assert!(!postcondition.mutations.iter().any(|m| matches!(
+            m,
+            EvolutionMutation::TemplateCurrent(_) | EvolutionMutation::LinkRecord(_)
+        )));
+    }
+
+    #[test]
+    fn selection_reducer_rejects_prepared_lineage_drift() {
+        let mut authority = TestAuthority::new();
+        let registered = authority.submit(
+            &EvolutionPersistenceCommand::new(
+                "evolution-main",
+                LiveEvolutionCommand::RegisterTemplate {
+                    control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+                    command_id: "register-template-sel".to_owned(),
+                    template: test_template("template-main"),
+                },
+            )
+            .unwrap(),
+        );
+        let LiveEvolutionOutcome::TemplateRegistered { linked } = registered.receipt.outcome else {
+            panic!("template registration returned wrong outcome")
+        };
+        let execution_binding = test_execution_binding_record(&linked.plan);
+        let run_execution = crate::virtual_work::VirtualRunExecution::Evolution {
+            evolution_id: "evolution-main".to_owned(),
+            template_id: "template-main".to_owned(),
+        };
+        let vpid = content_id("telic.test-virtual-persistence/1", &"sel-drift").unwrap();
+        let mut view = authority.view("evolution-main");
+        let base_prepared = loop {
+            match prepare_virtual_evolution_selection(
+                &view,
+                &run_execution,
+                &vpid,
+                "occurrence-1",
+                &execution_binding.reference,
+            ) {
+                Ok(prepared) => break prepared,
+                Err(EvolutionError::ReadRequired {
+                    family,
+                    storage_key,
+                }) => view.record_missing(family, storage_key).unwrap(),
+                Err(error) => panic!("unexpected prepare error: {error}"),
+            }
+        };
+        let generic_command = base_prepared.command().clone();
+
+        let mut bad_occ = prepare_evolution_selection(&view, &generic_command).unwrap();
+        bad_occ.occurrence_id = "occurrence-other".to_owned();
+        assert!(matches!(
+            reduce_evolution_selection(bad_occ, execution_binding.clone()),
+            Err(EvolutionError::Conflict(msg)) if msg == "selection result changed its prepared exact lineage"
+        ));
+
+        let mut bad_sel = prepare_evolution_selection(&view, &generic_command).unwrap();
+        bad_sel.selection_id = content_id("telic.test-sel/1", &"other").unwrap();
+        assert!(matches!(
+            reduce_evolution_selection(bad_sel, execution_binding.clone()),
+            Err(EvolutionError::Conflict(msg)) if msg == "selection result changed its prepared exact lineage"
+        ));
+
+        let mut bad_dec = prepare_evolution_selection(&view, &generic_command).unwrap();
+        bad_dec.decision_id = "decision-other".to_owned();
+        assert!(matches!(
+            reduce_evolution_selection(bad_dec, execution_binding),
+            Err(EvolutionError::Conflict(msg)) if msg == "selection result changed its prepared exact lineage"
+        ));
+    }
+
+    #[test]
+    fn edge_and_migration_material_authority_guards_reject_forged_shapes() {
+        let fixture = historical_relink_fixture();
+        let edge_record_leaf = fixture.first_edge.clone();
+        let patch_evidence = edge_record_leaf.evidence.clone();
+        let target_plan = plan_record(
+            &fixture.authority.view("evolution-main"),
+            "evolution-main",
+            "template-review",
+            &fixture.second_plan,
+        )
+        .unwrap()
+        .unwrap()
+        .plan
+        .clone();
+        let apply_patch_cmd = LiveEvolutionCommand::Apply {
+            control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+            command_id: "live-patch-1".to_owned(),
+            template_id: "template-review".to_owned(),
+            command: Box::new(EvolutionCommand::ApplyPatch {
+                control_version: super::super::EVOLUTION_CONTROL_VERSION.to_owned(),
+                command_id: "patch-1".to_owned(),
+                patch: super::super::PlanPatch {
+                    from_plan: fixture.first_plan.clone(),
+                    target: target_plan.candidate.clone(),
+                    operations: edge_record_leaf.edge.operations.clone(),
+                    evidence: patch_evidence.clone(),
+                },
+            }),
+        };
+        let edge_mutation = EvolutionMutation::EdgeRecord(Box::new(edge_record_leaf.clone()));
+        let required_patch = BTreeSet::from([patch_evidence.clone()]);
+        verify_edge_mutation_authority(
+            &apply_patch_cmd,
+            &LiveEvolutionOutcome::Applied,
+            std::slice::from_ref(&edge_mutation),
+            &[],
+            &required_patch,
+        )
+        .unwrap();
+
+        // 0 edges and 2 edges rejected.
+        assert!(
+            verify_edge_mutation_authority(
+                &apply_patch_cmd,
+                &LiveEvolutionOutcome::Applied,
+                &[],
+                &[],
+                &required_patch,
+            )
+            .is_err()
+        );
+        assert!(
+            verify_edge_mutation_authority(
+                &apply_patch_cmd,
+                &LiveEvolutionOutcome::Applied,
+                &[edge_mutation.clone(), edge_mutation.clone()],
+                &[],
+                &required_patch,
+            )
+            .is_err()
+        );
+
+        // Wrong edge evidence rejected.
+        let mut wrong_edge_leaf = edge_record_leaf.clone();
+        wrong_edge_leaf.evidence = publication_evidence("wrong-patch-ev").reference;
+        assert!(
+            verify_edge_mutation_authority(
+                &apply_patch_cmd,
+                &LiveEvolutionOutcome::Applied,
+                &[EvolutionMutation::EdgeRecord(Box::new(wrong_edge_leaf))],
+                &[],
+                &required_patch,
+            )
+            .is_err()
+        );
+
+        // Non-empty artifacts rejected for ApplyPatch.
+        assert!(
+            verify_edge_mutation_authority(
+                &apply_patch_cmd,
+                &LiveEvolutionOutcome::Applied,
+                std::slice::from_ref(&edge_mutation),
+                &[publication_evidence("unexpected")],
+                &required_patch,
+            )
+            .is_err()
+        );
+
+        // Wrong required_artifacts rejected for ApplyPatch.
+        assert!(
+            verify_edge_mutation_authority(
+                &apply_patch_cmd,
+                &LiveEvolutionOutcome::Applied,
+                std::slice::from_ref(&edge_mutation),
+                &[],
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
+
+        // Non-ApplyPatch Apply command with an edge rejected.
+        let non_patch_apply = LiveEvolutionCommand::Apply {
+            control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+            command_id: "live-rollout-1".to_owned(),
+            template_id: "template-review".to_owned(),
+            command: Box::new(EvolutionCommand::SetRollout {
+                control_version: super::super::EVOLUTION_CONTROL_VERSION.to_owned(),
+                command_id: "rollout-1".to_owned(),
+                decision: RolloutDecision {
+                    decision_id: "dec-1".to_owned(),
+                    fallback_plan: fixture.first_plan.clone(),
+                    target_plan: fixture.second_plan.clone(),
+                    mode: RolloutMode::Active,
+                },
+            }),
+        };
+        assert!(
+            verify_edge_mutation_authority(
+                &non_patch_apply,
+                &LiveEvolutionOutcome::Applied,
+                std::slice::from_ref(&edge_mutation),
+                &[],
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
+
+        // Top-level non-Apply, non-PublishAndRelink command with an edge rejected.
+        let register_cmd = LiveEvolutionCommand::RegisterTemplate {
+            control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+            command_id: "reg-1".to_owned(),
+            template: test_template("template-x"),
+        };
+        assert!(
+            verify_edge_mutation_authority(
+                &register_cmd,
+                &LiveEvolutionOutcome::Applied,
+                std::slice::from_ref(&edge_mutation),
+                &[],
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
+
+        // Migration material authority tests (0-record replay and 1-record fresh same/distinct binding).
+        let source_binding_rec = distinct_execution_binding_record(&target_plan, "provider-source");
+        let target_binding_rec = distinct_execution_binding_record(&target_plan, "provider-target");
+        let state_ref = telic_core::artifact_ref("telic.component-output/1", b"{\"s\":1}").unwrap();
+        let target_cont = quiescent_continuation(
+            "run-mat-1",
+            &fixture.second_plan,
+            &target_binding_rec.reference.artifact_id,
+            2,
+            state_ref.clone(),
+        );
+        let mig_request = super::super::MigrationRequest {
+            migration_id: "mig-mat-1".to_owned(),
+            run_id: "run-mat-1".to_owned(),
+            from_plan: fixture.first_plan.clone(),
+            to_plan: fixture.second_plan.clone(),
+            plan_edge_id: edge_record_leaf.edge.edge_id.clone(),
+            compatibility_id: analyze_relink(
+                &plan_record(
+                    &fixture.authority.view("evolution-main"),
+                    "evolution-main",
+                    "template-review",
+                    &fixture.first_plan,
+                )
+                .unwrap()
+                .unwrap()
+                .plan,
+                &target_plan,
+            )
+            .unwrap()
+            .compatibility_id,
+            expected_source_epoch: 1,
+            adapter_id: "adapter-1".to_owned(),
+            adapter_revision: content_id("telic.test-adapter/1", &"a1").unwrap(),
+        };
+        let mig_cmd = LiveEvolutionCommand::Apply {
+            control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+            command_id: "live-mig-mat-1".to_owned(),
+            template_id: "template-review".to_owned(),
+            command: Box::new(EvolutionCommand::Migrate {
+                control_version: super::super::EVOLUTION_CONTROL_VERSION.to_owned(),
+                command_id: "mig-cmd-1".to_owned(),
+                request: Box::new(mig_request.clone()),
+            }),
+        };
+        let mig_evidence = publication_evidence("mig-ev-1");
+        let mig_receipt = MigrationReceipt {
+            request: mig_request,
+            source_witness_id: content_id("telic.test-witness/1", &"w1").unwrap(),
+            source_binding: source_binding_rec.reference.clone(),
+            target_binding: target_binding_rec.reference.clone(),
+            source_execution_fence: 5,
+            target_epoch: 2,
+            adapter_id: "adapter-1".to_owned(),
+            adapter_revision: content_id("telic.test-adapter/1", &"a1").unwrap(),
+            from_schema: "1".repeat(64),
+            to_schema: "2".repeat(64),
+            output_state: state_ref,
+            target_continuation: target_cont,
+            evidence: mig_evidence.reference.clone(),
+        };
+        let mig_outcome = LiveEvolutionOutcome::Migrated {
+            receipt: Box::new(mig_receipt.clone()),
+        };
+
+        // 0 migration records (replay): must have empty artifacts and empty required_artifacts.
+        verify_migration_material_authority(&mig_cmd, &mig_outcome, &[], &[], &BTreeSet::new())
+            .unwrap();
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &mig_outcome,
+                &[],
+                std::slice::from_ref(&target_binding_rec),
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &mig_outcome,
+                &[],
+                &[],
+                &BTreeSet::from([source_binding_rec.reference.clone()]),
+            )
+            .is_err()
+        );
+
+        // 1 migration record with distinct source vs target bindings.
+        let mig_mutation = EvolutionMutation::MigrationRecord(Box::new(EvolutionMigrationRecord {
+            leaf_version: EVOLUTION_STATE_LEAF_VERSION.to_owned(),
+            evolution_id: "evolution-main".to_owned(),
+            revision: 10,
+            template_id: "template-review".to_owned(),
+            receipt: mig_receipt.clone(),
+        }));
+        verify_migration_material_authority(
+            &mig_cmd,
+            &mig_outcome,
+            std::slice::from_ref(&mig_mutation),
+            std::slice::from_ref(&target_binding_rec),
+            &BTreeSet::from([source_binding_rec.reference.clone()]),
+        )
+        .unwrap();
+        // Missing source_binding from required_artifacts rejected.
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &mig_outcome,
+                std::slice::from_ref(&mig_mutation),
+                std::slice::from_ref(&target_binding_rec),
+                &BTreeSet::new(),
+            )
+            .is_err()
+        );
+        // Including target_binding in required_artifacts rejected.
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &mig_outcome,
+                std::slice::from_ref(&mig_mutation),
+                std::slice::from_ref(&target_binding_rec),
+                &BTreeSet::from([
+                    source_binding_rec.reference.clone(),
+                    target_binding_rec.reference.clone(),
+                ]),
+            )
+            .is_err()
+        );
+        // Missing target_binding from artifacts rejected.
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &mig_outcome,
+                std::slice::from_ref(&mig_mutation),
+                std::slice::from_ref(&source_binding_rec),
+                &BTreeSet::from([source_binding_rec.reference.clone()]),
+            )
+            .is_err()
+        );
+
+        // Non-canonical target_binding bytes rejected.
+        let mut noncanonical_bytes = target_binding_rec.bytes.clone();
+        noncanonical_bytes.push(b'\n');
+        let noncanonical_target = ArtifactRecord {
+            reference: telic_core::artifact_ref(
+                telic_runtime::EXECUTION_BINDING_VERSION,
+                &noncanonical_bytes,
+            )
+            .unwrap(),
+            bytes: noncanonical_bytes,
+        };
+        let mut noncanonical_receipt = mig_receipt.clone();
+        noncanonical_receipt.target_binding = noncanonical_target.reference.clone();
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &LiveEvolutionOutcome::Migrated {
+                    receipt: Box::new(noncanonical_receipt.clone()),
+                },
+                &[EvolutionMutation::MigrationRecord(Box::new(
+                    EvolutionMigrationRecord {
+                        leaf_version: EVOLUTION_STATE_LEAF_VERSION.to_owned(),
+                        evolution_id: "evolution-main".to_owned(),
+                        revision: 10,
+                        template_id: "template-review".to_owned(),
+                        receipt: noncanonical_receipt,
+                    },
+                ))],
+                &[noncanonical_target],
+                &BTreeSet::from([source_binding_rec.reference]),
+            )
+            .is_err()
+        );
+
+        // 1 migration record where source_binding == target_binding: must NOT be in required_artifacts.
+        let mut same_binding_receipt = mig_receipt;
+        same_binding_receipt.source_binding = target_binding_rec.reference.clone();
+        let same_binding_outcome = LiveEvolutionOutcome::Migrated {
+            receipt: Box::new(same_binding_receipt.clone()),
+        };
+        let same_binding_mutation =
+            EvolutionMutation::MigrationRecord(Box::new(EvolutionMigrationRecord {
+                leaf_version: EVOLUTION_STATE_LEAF_VERSION.to_owned(),
+                evolution_id: "evolution-main".to_owned(),
+                revision: 10,
+                template_id: "template-review".to_owned(),
+                receipt: same_binding_receipt,
+            }));
+        verify_migration_material_authority(
+            &mig_cmd,
+            &same_binding_outcome,
+            std::slice::from_ref(&same_binding_mutation),
+            std::slice::from_ref(&target_binding_rec),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(
+            verify_migration_material_authority(
+                &mig_cmd,
+                &same_binding_outcome,
+                std::slice::from_ref(&same_binding_mutation),
+                std::slice::from_ref(&target_binding_rec),
+                &BTreeSet::from([target_binding_rec.reference.clone()]),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn migration_and_restart_reducers_enforce_preflight_replay_sidecar_and_provider_closure() {
+        let fixture = historical_relink_fixture();
+        let mut base_view = fixture.authority.view("evolution-main");
+        let source_plan = plan_record(
+            &base_view,
+            "evolution-main",
+            "template-review",
+            &fixture.first_plan,
+        )
+        .unwrap()
+        .unwrap()
+        .plan
+        .clone();
+        let target_plan = plan_record(
+            &base_view,
+            "evolution-main",
+            "template-review",
+            &fixture.second_plan,
+        )
+        .unwrap()
+        .unwrap()
+        .plan
+        .clone();
+        let compatibility_id = analyze_relink(&source_plan, &target_plan)
+            .unwrap()
+            .compatibility_id;
+
+        let source_binding_rec = distinct_execution_binding_record(&source_plan, "prov-src");
+        let target_binding_rec = distinct_execution_binding_record(&target_plan, "prov-dst");
+        let other_binding_rec = distinct_execution_binding_record(&target_plan, "prov-other");
+        let state_ref =
+            telic_core::artifact_ref("telic.component-output/1", b"{\"state\":1}").unwrap();
+        let out_state_rec = publication_evidence("migrated-state-bytes");
+        let evidence_rec = publication_evidence("migration-evidence-bytes");
+
+        let source_cont = quiescent_continuation(
+            "run-mig-1",
+            &fixture.first_plan,
+            &source_binding_rec.reference.artifact_id,
+            3,
+            state_ref,
+        );
+        let domain_rev = content_id("telic.test-state-root/1", &"root-1").unwrap();
+        let safe_point = MigrationSafePoint::new(domain_rev, &source_cont).unwrap();
+
+        let mig_request = super::super::MigrationRequest {
+            migration_id: "migration-1".to_owned(),
+            run_id: "run-mig-1".to_owned(),
+            from_plan: fixture.first_plan.clone(),
+            to_plan: fixture.second_plan.clone(),
+            plan_edge_id: fixture.first_edge.edge.edge_id.clone(),
+            compatibility_id,
+            expected_source_epoch: 3,
+            adapter_id: "adapter-main".to_owned(),
+            adapter_revision: content_id("telic.test-adapter/1", &"rev-1").unwrap(),
+        };
+        let mig_persistence_cmd = EvolutionPersistenceCommand::new(
+            "evolution-main",
+            LiveEvolutionCommand::Apply {
+                control_version: super::super::LIVE_EVOLUTION_CONTROL_VERSION.to_owned(),
+                command_id: "live-migrate-unit-1".to_owned(),
+                template_id: "template-review".to_owned(),
+                command: Box::new(EvolutionCommand::Migrate {
+                    control_version: super::super::EVOLUTION_CONTROL_VERSION.to_owned(),
+                    command_id: "migrate-unit-1".to_owned(),
+                    request: Box::new(mig_request.clone()),
+                }),
+            },
+        )
+        .unwrap();
+
+        // Record missing migration_record leaf in base_view for deterministic prepare.
+        loop {
+            match prepare_evolution_migration_target(&base_view, &mig_persistence_cmd) {
+                Ok(target) => {
+                    assert_eq!(target.plan().plan_id, fixture.second_plan);
+                    assert!(target.retained_target_binding().is_none());
+                    break;
+                }
+                Err(EvolutionError::ReadRequired {
+                    family,
+                    storage_key,
+                }) => base_view.record_missing(family, storage_key).unwrap(),
+                Err(err) => panic!("unexpected prepare_evolution_migration_target error: {err}"),
+            }
+        }
+        // Cross-partition prepare_evolution_migration_target rejected.
+        let other_view = EvolutionAuthorityView::new("evolution-other", None).unwrap();
+        assert!(matches!(
+            prepare_evolution_migration_target(&other_view, &mig_persistence_cmd),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        // PreparedEvolution::provider_required_artifacts on fresh Migrate returns continuation artifacts + source_binding.
+        let mig_source = EvolutionReductionSource::migration(
+            safe_point.clone(),
+            source_cont.clone(),
+            source_binding_rec.reference.clone(),
+            target_binding_rec.clone(),
+        )
+        .unwrap();
+        let prepared_mig =
+            prepare_evolution(&base_view, &mig_persistence_cmd, &mig_source).unwrap();
+        let mut expected_required = continuation_artifacts(&source_cont).unwrap();
+        expected_required.insert(source_binding_rec.reference.clone());
+        assert_eq!(
+            prepared_mig.provider_required_artifacts().unwrap(),
+            expected_required
+        );
+
+        // Fresh reduce_new_migration happy path and single-field provider authority mismatches.
+        let target_cont = quiescent_continuation(
+            "run-mig-1",
+            &fixture.second_plan,
+            &target_binding_rec.reference.artifact_id,
+            4,
+            out_state_rec.reference.clone(),
+        );
+        let valid_mig_receipt = MigrationReceipt {
+            request: mig_request.clone(),
+            source_witness_id: safe_point.safe_point_id.clone(),
+            source_binding: source_binding_rec.reference.clone(),
+            target_binding: target_binding_rec.reference.clone(),
+            source_execution_fence: source_cont.execution_fence,
+            target_epoch: 4,
+            adapter_id: mig_request.adapter_id.clone(),
+            adapter_revision: mig_request.adapter_revision.clone(),
+            from_schema: "1".repeat(64),
+            to_schema: "2".repeat(64),
+            output_state: out_state_rec.reference.clone(),
+            target_continuation: target_cont,
+            evidence: evidence_rec.reference.clone(),
+        };
+        let fresh_ctx = TemplateCommandContext {
+            view: &base_view,
+            evolution_id: "evolution-main",
+            revision: 10,
+            template_id: "template-review",
+            source: &mig_source.body,
+        };
+        let valid_authority = || MigrationProviderAuthority {
+            receipt: valid_mig_receipt.clone(),
+            artifacts: vec![out_state_rec.clone(), evidence_rec.clone()],
+        };
+        let fresh_reduced = reduce_new_migration(
+            &fresh_ctx,
+            &mig_request,
+            &safe_point,
+            &source_cont,
+            &source_binding_rec.reference,
+            &target_binding_rec,
+            valid_authority(),
+        )
+        .unwrap();
+        assert_eq!(fresh_reduced.mutations.len(), 1);
+
+        let mut bad_req = valid_authority();
+        bad_req.receipt.request.expected_source_epoch = 99;
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_req,
+            )
+            .is_err()
+        );
+
+        let mut bad_witness = valid_authority();
+        bad_witness.receipt.source_witness_id =
+            content_id("telic.test-witness/1", &"other").unwrap();
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_witness,
+            )
+            .is_err()
+        );
+
+        let mut bad_src_bind = valid_authority();
+        bad_src_bind.receipt.source_binding = other_binding_rec.reference.clone();
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_src_bind,
+            )
+            .is_err()
+        );
+
+        let mut bad_dst_bind = valid_authority();
+        bad_dst_bind.receipt.target_binding = other_binding_rec.reference.clone();
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_dst_bind,
+            )
+            .is_err()
+        );
+
+        let mut bad_fence = valid_authority();
+        bad_fence.receipt.source_execution_fence += 1;
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_fence,
+            )
+            .is_err()
+        );
+
+        let mut bad_closure = valid_authority();
+        bad_closure.artifacts.pop();
+        assert!(
+            reduce_new_migration(
+                &fresh_ctx,
+                &mig_request,
+                &safe_point,
+                &source_cont,
+                &source_binding_rec.reference,
+                &target_binding_rec,
+                bad_closure,
+            )
+            .is_err()
+        );
+
+        // Complete postcondition & migration_sidecar checks (fresh Some, tampered request Err, replay None).
+        let fresh_postcondition = reduce_prepared_evolution(
+            prepared_mig,
+            EvolutionProviderAuthority {
+                persistence_id: mig_persistence_cmd.persistence_id.clone(),
+                body: EvolutionProviderAuthorityBody::Migration(Box::new(valid_authority())),
+            },
+        )
+        .unwrap();
+        assert!(fresh_postcondition.migration_sidecar().unwrap().is_some());
+
+        let mut mismatched_sidecar = fresh_postcondition.clone();
+        if let LiveEvolutionOutcome::Migrated { receipt } = &mut mismatched_sidecar.receipt.outcome
+        {
+            receipt.request.expected_source_epoch += 1;
+        }
+        assert!(mismatched_sidecar.migration_sidecar().is_err());
+
+        // Retained migration view for prevalidate_migration_source, reduce_migration_command, and replay sidecar.
+        let mut retained_mig_authority = fixture.authority;
+        for mutation in fresh_postcondition.mutations.iter().cloned() {
+            retained_mig_authority
+                .leaves
+                .insert(mutation.storage_key().unwrap(), mutation);
+        }
+        retained_mig_authority.current = Some(fresh_postcondition.current.clone());
+        let retained_view = retained_mig_authority.view("evolution-main");
+
+        let retained_source_ok =
+            EvolutionReductionSource::retained_migration(target_binding_rec.clone()).unwrap();
+        let retained_source_wrong =
+            EvolutionReductionSource::retained_migration(other_binding_rec).unwrap();
+
+        prevalidate_migration_source(
+            &retained_view,
+            "evolution-main",
+            "template-review",
+            &mig_request,
+            &retained_source_ok.body,
+        )
+        .unwrap();
+        assert!(matches!(
+            prevalidate_migration_source(
+                &retained_view,
+                "evolution-main",
+                "template-review",
+                &mig_request,
+                &retained_source_wrong.body,
+            ),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let replay_ctx_ok = TemplateCommandContext {
+            view: &retained_view,
+            evolution_id: "evolution-main",
+            revision: 11,
+            template_id: "template-review",
+            source: &retained_source_ok.body,
+        };
+        reduce_migration_command(
+            &replay_ctx_ok,
+            &mig_request,
+            EvolutionProviderAuthorityBody::None,
+        )
+        .unwrap();
+        let mut different_mig_req = mig_request.clone();
+        different_mig_req.expected_source_epoch += 1;
+        assert!(matches!(
+            reduce_migration_command(
+                &replay_ctx_ok,
+                &different_mig_req,
+                EvolutionProviderAuthorityBody::None,
+            ),
+            Err(EvolutionError::Conflict(_))
+        ));
+        let replay_ctx_wrong_binding = TemplateCommandContext {
+            view: &retained_view,
+            evolution_id: "evolution-main",
+            revision: 11,
+            template_id: "template-review",
+            source: &retained_source_wrong.body,
+        };
+        assert!(matches!(
+            reduce_migration_command(
+                &replay_ctx_wrong_binding,
+                &mig_request,
+                EvolutionProviderAuthorityBody::None,
+            ),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let replay_prepared =
+            prepare_evolution(&retained_view, &mig_persistence_cmd, &retained_source_ok).unwrap();
+        let replay_postcondition = reduce_prepared_evolution(
+            replay_prepared,
+            EvolutionProviderAuthority {
+                persistence_id: mig_persistence_cmd.persistence_id.clone(),
+                body: EvolutionProviderAuthorityBody::None,
+            },
+        )
+        .unwrap();
+        assert!(replay_postcondition.migration_sidecar().unwrap().is_none());
+
+        // validate_restart_preflight and reduce_restart_command single-field checks.
+        let restart_input =
+            telic_core::artifact_ref("telic.component-output/1", b"{\"replacement\":true}")
+                .unwrap();
+        let restart_evidence = publication_evidence("restart-ev-1").reference;
+        let restart_req = super::super::RestartRequest {
+            restart_id: "restart-1".to_owned(),
+            replacement_run: "run-mig-2".to_owned(),
+            run_id: "run-mig-1".to_owned(),
+            from_plan: fixture.first_plan.clone(),
+            expected_source_epoch: 3,
+            to_plan: fixture.second_plan.clone(),
+            input: restart_input,
+            evidence: restart_evidence,
+        };
+        validate_restart_preflight(&restart_req, &safe_point, &source_cont).unwrap();
+
+        let mut bad_restart_run = restart_req.clone();
+        bad_restart_run.run_id = "run-other".to_owned();
+        assert!(validate_restart_preflight(&bad_restart_run, &safe_point, &source_cont).is_err());
+
+        let mut bad_restart_plan = restart_req.clone();
+        bad_restart_plan.from_plan = content_id("telic.test-plan/1", &"wrong-from").unwrap();
+        assert!(validate_restart_preflight(&bad_restart_plan, &safe_point, &source_cont).is_err());
+
+        let mut bad_restart_epoch = restart_req.clone();
+        bad_restart_epoch.expected_source_epoch = 99;
+        assert!(validate_restart_preflight(&bad_restart_epoch, &safe_point, &source_cont).is_err());
+
+        let restart_revision = retained_mig_authority.current.as_ref().unwrap().revision;
+        let restart_record_leaf =
+            EvolutionMutation::RestartRecord(Box::new(EvolutionRestartRecord {
+                leaf_version: EVOLUTION_STATE_LEAF_VERSION.to_owned(),
+                evolution_id: "evolution-main".to_owned(),
+                revision: restart_revision,
+                template_id: "template-review".to_owned(),
+                receipt: super::super::RestartReceipt {
+                    request: restart_req.clone(),
+                    source_witness_id: safe_point.safe_point_id.clone(),
+                    target_plan,
+                },
+            }));
+        retained_mig_authority.leaves.insert(
+            restart_record_leaf.storage_key().unwrap(),
+            restart_record_leaf,
+        );
+        let restart_view = retained_mig_authority.view("evolution-main");
+        let restart_source =
+            EvolutionReductionSource::restart(safe_point, source_cont.clone()).unwrap();
+        let restart_ctx = TemplateCommandContext {
+            view: &restart_view,
+            evolution_id: "evolution-main",
+            revision: 12,
+            template_id: "template-review",
+            source: &restart_source.body,
+        };
+        reduce_restart_command(
+            &restart_ctx,
+            &restart_req,
+            &EvolutionProviderAuthorityBody::None,
+        )
+        .unwrap();
+
+        let mut different_restart_req = restart_req.clone();
+        different_restart_req.replacement_run = "run-mig-3".to_owned();
+        assert!(matches!(
+            reduce_restart_command(
+                &restart_ctx,
+                &different_restart_req,
+                &EvolutionProviderAuthorityBody::None,
+            ),
+            Err(EvolutionError::Conflict(_))
+        ));
+
+        let alt_domain_rev = content_id("telic.test-state-root/1", &"root-2").unwrap();
+        let alt_safe_point = MigrationSafePoint::new(alt_domain_rev, &source_cont).unwrap();
+        let alt_restart_source =
+            EvolutionReductionSource::restart(alt_safe_point, source_cont).unwrap();
+        let alt_restart_ctx = TemplateCommandContext {
+            view: &restart_view,
+            evolution_id: "evolution-main",
+            revision: 12,
+            template_id: "template-review",
+            source: &alt_restart_source.body,
+        };
+        assert!(matches!(
+            reduce_restart_command(
+                &alt_restart_ctx,
+                &restart_req,
+                &EvolutionProviderAuthorityBody::None,
+            ),
+            Err(EvolutionError::Conflict(_))
+        ));
     }
 }

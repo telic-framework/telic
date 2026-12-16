@@ -893,4 +893,156 @@ mod tests {
                 if code == "provider_unavailable" && message == "provider unavailable"
         ));
     }
+
+    #[test]
+    fn verify_target_program_counters_checks_entry_bounds_and_child_frames() {
+        use serde_json::json;
+        use std::collections::{BTreeMap, BTreeSet};
+        use telic_core::{
+            Definition, Expression, InvocationPathSegment, Operation, PlanCandidate, ROOT_SCOPE_ID,
+            Region, Step, plan_invocation_id, seal_plan,
+        };
+        use telic_durable_protocol::{CONTINUATION_STATE_VERSION, ContinuationStatus, FrameState};
+
+        let plan = seal_plan(PlanCandidate {
+            ir_version: telic_core::IR_VERSION.to_owned(),
+            name: "pc-plan".to_owned(),
+            entry: "main".to_owned(),
+            components: Vec::new(),
+            effects: Vec::new(),
+            definitions: vec![
+                Definition {
+                    id: "main".to_owned(),
+                    input_schema: json!({}),
+                    output_schema: json!({}),
+                    body: Region {
+                        steps: vec![
+                            Step {
+                                id: "invoke-child".to_owned(),
+                                operation: Operation::Invoke {
+                                    definition: "child".to_owned(),
+                                    input: Expression::Input,
+                                    bind: None,
+                                },
+                            },
+                            Step {
+                                id: "scope-step".to_owned(),
+                                operation: Operation::Scope {
+                                    body: Box::new(Region {
+                                        steps: Vec::new(),
+                                        result: Expression::Input,
+                                    }),
+                                    criterion: None,
+                                    convergence: None,
+                                    bind: None,
+                                },
+                            },
+                        ],
+                        result: Expression::Input,
+                    },
+                },
+                Definition {
+                    id: "child".to_owned(),
+                    input_schema: json!({}),
+                    output_schema: json!({}),
+                    body: Region {
+                        steps: Vec::new(),
+                        result: Expression::Input,
+                    },
+                },
+            ],
+            metadata: BTreeMap::new(),
+        })
+        .unwrap();
+
+        let run_id = "run-pc-1".to_owned();
+        let binding = artifact_ref("telic.execution-binding/1", b"binding").unwrap();
+        let input = artifact_ref("telic.component-output/1", b"{}").unwrap();
+        let root_invocation = plan_invocation_id(&run_id, &plan.plan_id, "main", &[]).unwrap();
+        let child_path = vec![InvocationPathSegment {
+            site_id: "invoke-child".to_owned(),
+            region_path: Vec::new(),
+            scope_id: ROOT_SCOPE_ID.to_owned(),
+        }];
+        let child_invocation =
+            plan_invocation_id(&run_id, &plan.plan_id, "main", &child_path).unwrap();
+
+        let base = Continuation {
+            continuation_version: CONTINUATION_STATE_VERSION.to_owned(),
+            run_id: run_id.clone(),
+            plan_id: plan.plan_id.clone(),
+            binding_context: binding.artifact_id,
+            frames: vec![
+                FrameState {
+                    definition_id: "main".to_owned(),
+                    invocation_id: root_invocation.clone(),
+                    invocation_path: Vec::new(),
+                    scope_id: ROOT_SCOPE_ID.to_owned(),
+                    input: input.clone(),
+                    region_path: Vec::new(),
+                    next_step: 0,
+                    locals: BTreeMap::new(),
+                    scope_phase: None,
+                },
+                FrameState {
+                    definition_id: "child".to_owned(),
+                    invocation_id: child_invocation,
+                    invocation_path: child_path.clone(),
+                    scope_id: ROOT_SCOPE_ID.to_owned(),
+                    input: input.clone(),
+                    region_path: Vec::new(),
+                    next_step: 0,
+                    locals: BTreeMap::new(),
+                    scope_phase: None,
+                },
+            ],
+            state: Some(input.clone()),
+            wait_set: BTreeSet::new(),
+            scope_stack: vec![ROOT_SCOPE_ID.to_owned()],
+            epoch: 1,
+            execution_fence: 1,
+            execution_claim: None,
+            status: ContinuationStatus::Ready,
+        };
+        verify_target_program_counters(&plan, &base).unwrap();
+
+        let mut at_region_end = base.clone();
+        at_region_end.frames.truncate(1);
+        at_region_end.frames[0].next_step = 2;
+        verify_target_program_counters(&plan, &at_region_end).unwrap();
+
+        let mut past_region_end = at_region_end.clone();
+        past_region_end.frames[0].next_step = 3;
+        assert!(verify_target_program_counters(&plan, &past_region_end).is_err());
+
+        let mut bad_invocation = at_region_end.clone();
+        bad_invocation.frames[0].invocation_id = format!("sha256:{}", "9".repeat(64));
+        assert!(verify_target_program_counters(&plan, &bad_invocation).is_err());
+
+        let mut missing_definition = at_region_end.clone();
+        missing_definition.frames[0].definition_id = "missing".to_owned();
+        assert!(verify_target_program_counters(&plan, &missing_definition).is_err());
+
+        let mut non_entry_first = at_region_end.clone();
+        non_entry_first.frames[0].definition_id = "child".to_owned();
+        non_entry_first.frames[0].next_step = 0;
+        assert!(verify_target_program_counters(&plan, &non_entry_first).is_err());
+
+        let mut non_empty_invocation_path = at_region_end.clone();
+        non_empty_invocation_path.frames[0].invocation_path = child_path;
+        non_empty_invocation_path.frames[0].invocation_id = plan_invocation_id(
+            &run_id,
+            &plan.plan_id,
+            "main",
+            &non_empty_invocation_path.frames[0].invocation_path,
+        )
+        .unwrap();
+        non_empty_invocation_path.frames[0].next_step = 0;
+        assert!(verify_target_program_counters(&plan, &non_empty_invocation_path).is_err());
+
+        let mut non_empty_region_path = at_region_end;
+        non_empty_region_path.frames[0].region_path = vec![1];
+        non_empty_region_path.frames[0].next_step = 0;
+        assert!(verify_target_program_counters(&plan, &non_empty_region_path).is_err());
+    }
 }

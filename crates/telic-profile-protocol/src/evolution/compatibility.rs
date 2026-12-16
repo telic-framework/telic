@@ -646,4 +646,129 @@ mod tests {
                 if message.contains("Effect test.write widens")
         ));
     }
+
+    #[test]
+    fn analyze_relink_classifies_added_and_changed_components_and_effects_without_site_duplication()
+    {
+        let base_component = ComponentContract {
+            id: "test.compute".to_owned(),
+            input_schema: json!({"type": "object"}),
+            output_schema: json!({"type": "string"}),
+            output_artifact_kind: telic_core::COMPONENT_OUTPUT_ARTIFACT_KIND.to_owned(),
+            requirements: BTreeMap::new(),
+        };
+        let call_step = Step {
+            id: "call.compute".to_owned(),
+            operation: Operation::Call {
+                component: "test.compute".to_owned(),
+                input: Expression::Input,
+                bind: None,
+            },
+        };
+        let empty = plan("empty", Vec::new(), Vec::new(), Vec::new());
+        let with_component = plan(
+            "with_component",
+            vec![base_component.clone()],
+            Vec::new(),
+            vec![call_step.clone()],
+        );
+        assert_eq!(
+            analyze_relink(&empty, &with_component).unwrap().violations,
+            vec![RelinkViolation::ComponentAdded {
+                component: "test.compute".to_owned(),
+            }]
+        );
+        let same_component = plan(
+            "same_component_renamed",
+            vec![base_component.clone()],
+            Vec::new(),
+            vec![call_step.clone()],
+        );
+        assert!(
+            analyze_relink(&with_component, &same_component)
+                .unwrap()
+                .violations
+                .is_empty()
+        );
+        let mut changed_component = base_component;
+        changed_component.output_schema = json!({"type": "integer"});
+        let with_changed_component = plan(
+            "changed_component",
+            vec![changed_component],
+            Vec::new(),
+            vec![call_step],
+        );
+        assert_eq!(
+            analyze_relink(&with_component, &with_changed_component)
+                .unwrap()
+                .violations,
+            vec![RelinkViolation::ComponentContractChanged {
+                component: "test.compute".to_owned(),
+            }]
+        );
+
+        let base_effect = EffectContract {
+            id: "test.notify".to_owned(),
+            input_schema: json!({"type": "object"}),
+            output_schema: json!({"type": "boolean"}),
+            profile: EffectProfile {
+                mutation: MutationKind::Mutating,
+                dispatch: DispatchPolicy::Explicit,
+                reconciliation: ReconciliationMode::Queryable,
+                keyed_idempotency: true,
+                irreversible: false,
+            },
+            requirements: BTreeMap::new(),
+        };
+        let effect_step = Step {
+            id: "effect.notify".to_owned(),
+            operation: Operation::Effect {
+                effect: "test.notify".to_owned(),
+                input: Expression::Input,
+                occurrence: "once".to_owned(),
+                bind: None,
+            },
+        };
+        let with_effect = plan(
+            "with_effect",
+            Vec::new(),
+            vec![base_effect.clone()],
+            vec![effect_step.clone()],
+        );
+        assert_eq!(
+            analyze_relink(&empty, &with_effect).unwrap().violations,
+            vec![RelinkViolation::EffectAdded {
+                effect: "test.notify".to_owned(),
+            }],
+            "brand-new reachable Effect must emit one EffectAdded without a duplicate @site entry"
+        );
+        let same_effect = plan(
+            "same_effect_renamed",
+            Vec::new(),
+            vec![base_effect.clone()],
+            vec![effect_step.clone()],
+        );
+        assert!(
+            analyze_relink(&with_effect, &same_effect)
+                .unwrap()
+                .violations
+                .is_empty()
+        );
+        let mut changed_effect = base_effect;
+        changed_effect.output_schema = json!({"type": "string"});
+        let with_changed_effect = plan(
+            "changed_effect",
+            Vec::new(),
+            vec![changed_effect],
+            vec![effect_step],
+        );
+        assert_eq!(
+            analyze_relink(&with_effect, &with_changed_effect)
+                .unwrap()
+                .violations,
+            vec![RelinkViolation::EffectContractChanged {
+                effect: "test.notify".to_owned(),
+            }]
+        );
+    }
 }

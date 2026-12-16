@@ -990,4 +990,208 @@ mod tests {
             assert!(serde_json::from_value::<RolloutTransition>(missing).is_err());
         }
     }
+
+    #[test]
+    fn rollout_transition_enforces_exact_integer_evidence_and_gate_outcome_boundaries() {
+        let build_transition = |gate: RolloutGate,
+                                target_observations: u64,
+                                target_failures: u64,
+                                equivalent_shadows: u64,
+                                inequivalent_shadows: u64,
+                                outcome: super::super::GateOutcome,
+                                evidence_count: u64| {
+            let evidence_root = super::super::empty_evolution_evidence_root().unwrap();
+            let mut evaluation = super::super::RolloutEvaluation {
+                evaluation_id: String::new(),
+                gate,
+                target_observations,
+                target_failures,
+                equivalent_shadows,
+                inequivalent_shadows,
+                outcome,
+                evidence_count,
+                evidence_root,
+            };
+            evaluation.evaluation_id =
+                super::super::controller::derive_rollout_evaluation_id(&evaluation).unwrap();
+            let mut transition = RolloutTransition {
+                transition_id: String::new(),
+                from_decision: "decision-from".to_owned(),
+                to_decision: "decision-to".to_owned(),
+                evaluation,
+            };
+            transition.transition_id = super::super::controller::derive_rollout_transition_id(
+                &transition.from_decision,
+                &transition.to_decision,
+                &transition.evaluation,
+            )
+            .unwrap();
+            transition
+        };
+
+        let sample_gate = || RolloutGate {
+            gate_id: "gate-bounds".to_owned(),
+            decision_id: "decision-from".to_owned(),
+            min_target_observations: 3,
+            max_target_failures: 1,
+            min_equivalent_shadows: 2,
+            max_inequivalent_shadows: 1,
+        };
+
+        // Promote when both observations & equivalent shadows meet minimum and failures/inequivalent are strictly below max.
+        let promote = build_transition(
+            sample_gate(),
+            3,
+            0,
+            2,
+            0,
+            super::super::GateOutcome::Promote,
+            5,
+        );
+        verify_rollout_transition(&promote).unwrap();
+
+        // Also Promote when failures == max_target_failures (1 <= 3 observations) and inequivalent == max_inequivalent_shadows.
+        let promote_at_max_failures = build_transition(
+            sample_gate(),
+            3,
+            1,
+            2,
+            1,
+            super::super::GateOutcome::Promote,
+            6,
+        );
+        verify_rollout_transition(&promote_at_max_failures).unwrap();
+
+        // MAX_EXACT_INTEGER accepted on counter and evidence_count, MAX_EXACT_INTEGER + 1 rejected.
+        let mut max_gate = sample_gate();
+        max_gate.min_target_observations = MAX_EXACT_INTEGER;
+        max_gate.max_target_failures = MAX_EXACT_INTEGER;
+        max_gate.min_equivalent_shadows = 0;
+        max_gate.max_inequivalent_shadows = MAX_EXACT_INTEGER;
+        let at_exact_max = build_transition(
+            max_gate.clone(),
+            MAX_EXACT_INTEGER,
+            0,
+            0,
+            0,
+            super::super::GateOutcome::Promote,
+            MAX_EXACT_INTEGER,
+        );
+        verify_rollout_transition(&at_exact_max).unwrap();
+
+        let mut above_field_max = at_exact_max.clone();
+        above_field_max.evaluation.target_observations = MAX_EXACT_INTEGER + 1;
+        assert!(matches!(
+            verify_rollout_transition(&above_field_max),
+            Err(EvolutionError::Validation(message))
+                if message == "rollout transition exceeds the JSON safe-integer range"
+        ));
+
+        // Sum of valid counters exceeding MAX_EXACT_INTEGER rejected by evidence_count > MAX_EXACT_INTEGER.
+        let mut sum_above_max = promote.clone();
+        sum_above_max.evaluation.target_observations = MAX_EXACT_INTEGER;
+        sum_above_max.evaluation.equivalent_shadows = 1;
+        sum_above_max.evaluation.inequivalent_shadows = 0;
+        sum_above_max.evaluation.evidence_count = MAX_EXACT_INTEGER + 1;
+        assert!(matches!(
+            verify_rollout_transition(&sum_above_max),
+            Err(EvolutionError::Validation(message))
+                if message == "rollout evidence counts do not match the frozen accumulator"
+        ));
+
+        // Mismatched evidence_count within MAX_EXACT_INTEGER rejected.
+        let wrong_evidence_count = build_transition(
+            sample_gate(),
+            3,
+            1,
+            2,
+            0,
+            super::super::GateOutcome::Promote,
+            99,
+        );
+        assert!(verify_rollout_transition(&wrong_evidence_count).is_err());
+
+        // target_failures > target_observations rejected.
+        let failures_exceed_obs = build_transition(
+            sample_gate(),
+            2,
+            3,
+            2,
+            0,
+            super::super::GateOutcome::Rollback,
+            4,
+        );
+        assert!(verify_rollout_transition(&failures_exceed_obs).is_err());
+
+        // Rollback triggered solely by target_failures > max_target_failures.
+        let rollback_on_failures = build_transition(
+            sample_gate(),
+            3,
+            2,
+            2,
+            0,
+            super::super::GateOutcome::Rollback,
+            5,
+        );
+        verify_rollout_transition(&rollback_on_failures).unwrap();
+
+        // Rollback triggered solely by inequivalent_shadows > max_inequivalent_shadows.
+        let rollback_on_shadows = build_transition(
+            sample_gate(),
+            3,
+            0,
+            2,
+            2,
+            super::super::GateOutcome::Rollback,
+            7,
+        );
+        verify_rollout_transition(&rollback_on_shadows).unwrap();
+
+        // Both observations AND equivalent shadows must reach minimums (one met + one unmet = Pending, never Promote).
+        let only_obs_met = build_transition(
+            sample_gate(),
+            3,
+            0,
+            1,
+            0,
+            super::super::GateOutcome::Promote,
+            4,
+        );
+        assert!(verify_rollout_transition(&only_obs_met).is_err());
+
+        let only_shadows_met = build_transition(
+            sample_gate(),
+            2,
+            0,
+            2,
+            0,
+            super::super::GateOutcome::Promote,
+            4,
+        );
+        assert!(verify_rollout_transition(&only_shadows_met).is_err());
+
+        // Even when expected_outcome IS Pending, a transition with GateOutcome::Pending is rejected.
+        let pending_transition = build_transition(
+            sample_gate(),
+            2,
+            0,
+            1,
+            0,
+            super::super::GateOutcome::Pending,
+            3,
+        );
+        assert!(verify_rollout_transition(&pending_transition).is_err());
+
+        // Wrong outcome (Promote when expected is Rollback) is rejected.
+        let wrong_outcome = build_transition(
+            sample_gate(),
+            3,
+            2,
+            2,
+            0,
+            super::super::GateOutcome::Promote,
+            5,
+        );
+        assert!(verify_rollout_transition(&wrong_outcome).is_err());
+    }
 }
