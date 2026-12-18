@@ -69,8 +69,17 @@ GETTING STARTED
   telic init [dir] [--template yaml|typescript|python|go|rust] [--force]
       Scaffold a minimal, immediately runnable Telic starter project.
 
-  telic apply [telic.yaml] [--workflow <name>] [--workspace <path>] [-C <dir>] [--run-id <id>] [--input <json>]
-      Compile, calibrate, and execute a declarative manifest (auto-discovers workspace config when omitted).
+  telic apply [telic.yaml] [--workflow <name>] [--backlog <file>] [--workspace <path>] [-C <dir>] [--run-id <id>] [--input <json>]
+      Compile, calibrate, and execute a declarative manifest or multi-task backlog (auto-discovers workspace config).
+
+  telic resume --run <run-id> [telic.yaml] [--store sqlite:<path>] [--takeover] [--reconcile] [--json]
+      Inspect or durably resume a persisted Run (waiting, ready, running takeover, or unknown-effect reconciliation).
+
+  telic backlog <run|resume|status> <backlog.yaml> [telic.yaml] [--store sqlite:<path>] [--json]
+      Run or resume a DAG backlog directly against durable SQLite StateRoot (zero external state files).
+
+  telic evolve <plan|status|promote|rollback|publish|register|relink|rollout|observe|gate|pin|restart> [options]
+      Safely evolve live workflow definitions under no-widening admission and Rainbow Deployment visibility.
 
   telic inspect [--store <sqlite|dir>] [--path <path>] [--workspace <path>] [-C <dir>] [--run <run-id>] [--domain <domain>] [--json]
       Inspect persisted runs, occurrences, effects, and waits in a readable tree.

@@ -47,6 +47,7 @@ use telic_runtime::{
 use telic_store_sqlite::SqliteStore;
 
 mod backlog;
+mod evolve;
 mod resume;
 mod ux;
 
@@ -119,6 +120,9 @@ enum EngineResponse {
 fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
+        if error.is::<evolve::PolicyBlockedError>() {
+            std::process::exit(1);
+        }
         std::process::exit(2);
     }
 }
@@ -178,6 +182,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("apply") => run_manifest_apply(&arguments[1..]),
         Some("resume") => resume::run_resume_cli(&arguments[1..]),
         Some("backlog") => backlog::run_backlog_cli(&arguments[1..]),
+        Some("evolve") => evolve::run_evolve_cli(&arguments[1..]),
         Some("plugin-serve") => run_plugin_serve(&arguments[1..]),
         Some("run") => {
             let plan: SealedPlan = read_path(argument_value(&arguments, "--plan")?)?;
@@ -192,7 +197,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             print_json(&result)
         }
         _ => Err(
-            "usage: telic <demo|init|inspect|apply|resume|backlog|manifest compile|plugin-serve|rpc|seal|verify|run|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]"
+            "usage: telic <demo|init|inspect|apply|resume|backlog|evolve|manifest compile|plugin-serve|rpc|seal|verify|run|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]"
                 .into(),
         ),
     }

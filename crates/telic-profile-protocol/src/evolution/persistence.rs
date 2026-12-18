@@ -191,6 +191,11 @@ pub struct EvolutionTemplateCurrent {
 }
 
 impl EvolutionTemplateCurrent {
+    /// M4 authority partition owned by this template record.
+    pub fn evolution_id(&self) -> &str {
+        &self.evolution_id
+    }
+
     /// Stable semantic template identity of this exact current record.
     pub fn template_id(&self) -> &str {
         &self.template.template_id
@@ -199,6 +204,16 @@ impl EvolutionTemplateCurrent {
     /// Exact immutable Plan selected by the retained template revision.
     pub fn linked_plan_id(&self) -> &str {
         &self.linked.plan.plan_id
+    }
+
+    /// Borrow the underlying [`PlanTemplate`].
+    pub const fn template(&self) -> &PlanTemplate {
+        &self.template
+    }
+
+    /// Borrow the retained [`LinkedPlan`].
+    pub const fn linked(&self) -> &LinkedPlan {
+        &self.linked
     }
 }
 
@@ -247,6 +262,23 @@ pub struct EvolutionRolloutCurrent {
     revision: u64,
     template_id: String,
     decision: RolloutDecision,
+}
+
+impl EvolutionRolloutCurrent {
+    /// M4 authority partition owned by this rollout record.
+    pub fn evolution_id(&self) -> &str {
+        &self.evolution_id
+    }
+
+    /// Stable semantic template identity of this rollout record.
+    pub fn template_id(&self) -> &str {
+        &self.template_id
+    }
+
+    /// Borrow the active future-selection [`RolloutDecision`].
+    pub const fn decision(&self) -> &RolloutDecision {
+        &self.decision
+    }
 }
 
 /// Bounded evidence aggregate for one immutable rollout decision. Individual

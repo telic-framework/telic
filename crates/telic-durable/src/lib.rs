@@ -22,8 +22,9 @@ pub use control::{
     DurableRunItem, DurableRunItemSelector, DurableRunOccurrencePage, DurableRunWaitPage,
     DurableRuntimeControl, DurableStoreControl, DurableVirtualControl, DurableVirtualReadControl,
     DurableWaitSummary, EFFECT_RESOLUTION_RECEIPT_VERSION, EffectResolutionCommand,
-    EffectResolutionReceipt, HistoryCompactionRequest, MAX_DURABLE_QUERY_EXACT_RESPONSE_BYTES,
-    MAX_DURABLE_QUERY_PAGE_BYTES, MAX_DURABLE_QUERY_PAGE_ITEMS, MAX_DURABLE_QUERY_RUN_KEY_SCALARS,
+    EffectResolutionReceipt, EvolutionTemplateStatus, HistoryCompactionRequest,
+    MAX_DURABLE_QUERY_EXACT_RESPONSE_BYTES, MAX_DURABLE_QUERY_PAGE_BYTES,
+    MAX_DURABLE_QUERY_PAGE_ITEMS, MAX_DURABLE_QUERY_RUN_KEY_SCALARS,
     MAX_DURABLE_QUERY_SUMMARY_BYTES, RUN_CANCELLATION_RECEIPT_VERSION,
 };
 pub use coordinator::CANCELLATION_REASON_ARTIFACT_KIND;
