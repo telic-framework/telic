@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod backlog;
 mod compiler;
 mod error;
 mod model;
@@ -16,10 +17,17 @@ mod providers;
 mod runner;
 mod subprocess;
 mod sugar;
+mod workspace;
 mod worktree_agent;
 mod yaml;
 
-pub use compiler::{compile_manifest, compile_manifest_value};
+pub use backlog::{
+    BacklogSpec, BacklogTask, backlog_task_run_id, load_backlog_file, topological_order,
+    validate_backlog_spec,
+};
+pub use compiler::{
+    compile_manifest, compile_manifest_value, lint_manifest_criteria, lint_manifest_file,
+};
 pub use error::{ManifestError, ManifestResult};
 pub use model::{
     APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, COMPILED_MANIFEST_VERSION,
@@ -29,11 +37,20 @@ pub use model::{
     PACKAGE_VERSION, PackageExports, PackageManifest, SubprocessProviderSpec,
 };
 pub use providers::{CodingAgentPlugin, DispatchLedger, SelfHostingPlugin, build_builtin_router};
-pub use runner::{apply_manifest, apply_manifest_with_ledger};
+pub use runner::{
+    MANIFEST_CLOCK_DOMAIN, MANIFEST_CLOCK_SOURCE_ID, MANIFEST_STORE_DOMAIN, apply_manifest,
+    apply_manifest_with_ledger, apply_manifest_with_store_and_clock,
+};
 pub use subprocess::SubprocessPluginHost;
 pub use sugar::desugar_manifest_value;
+pub use workspace::{
+    DiscoveredWorkspace, LOCAL_OVERRIDE_CANDIDATES, LocalWorkspaceConfig, ResolvedWorkspace,
+    WORKSPACE_CANDIDATES, WorkspaceConfig, WorkspaceEnv, WorkspaceOverrides, WorkspaceWorkflow,
+    discover_workspace, load_workspace_file, normalize_store_spec, resolve_workspace,
+};
 pub use worktree_agent::{
-    WORKTREE_AGENT_IMPLEMENTATION_ID, WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin,
+    DEFAULT_WORKTREE_EXEC_TIMEOUT_MS, PromptMode, WORKTREE_AGENT_IMPLEMENTATION_ID,
+    WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin, WorktreeExecConfig,
 };
 pub use yaml::{parse_document_file, parse_strict_yaml};
 

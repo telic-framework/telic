@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use telic_core::{
-    ComponentContract, Definition, EffectContract, IR_VERSION, Operation, PlanCandidate, Region,
-    ScopeCriterion, Step, seal_plan,
+    ComponentContract, Definition, EffectContract, Expression, IR_VERSION, Operation,
+    PlanCandidate, Region, ScopeCriterion, Step, seal_plan,
 };
 use telic_runtime::{
     ExecutionBinding, ExecutionOperationKind, PLUGIN_VERSION, PluginEffect, PluginManifest,
@@ -913,4 +913,104 @@ fn build_execution_binding(
         builtins,
         execs,
     })
+}
+
+/// Statically lint a parsed [`Manifest`] for `Scope.criterion` payload footguns.
+///
+/// Inside a `Scope.criterion`, `$input` (`Expression::Input`) is already the scope
+/// envelope `{ input, candidate, attempt }`. Passing `candidate: $input` therefore
+/// double-nests `candidate.candidate`. This linter detects that pattern across both
+/// inline and referenced criterion definitions and returns actionable warning messages
+/// recommending `scope_envelope: $input` (or passing `$input` directly).
+#[must_use]
+pub fn lint_manifest_criteria(manifest: &Manifest) -> Vec<String> {
+    let defs: BTreeMap<&str, &ManifestDefinition> = manifest
+        .flow
+        .definitions
+        .iter()
+        .map(|d| (d.id.as_str(), d))
+        .collect();
+    let mut warnings = Vec::new();
+    for def in &manifest.flow.definitions {
+        lint_steps_for_criteria(&def.body.steps, &defs, &mut warnings);
+    }
+    warnings
+}
+
+/// Parse, desugar, and lint a manifest file for `Scope.criterion` diagnostics.
+///
+/// # Errors
+///
+/// Returns a parse or validation error if the manifest file cannot be read or decoded.
+pub fn lint_manifest_file(path: &Path) -> ManifestResult<Vec<String>> {
+    let raw_value = parse_document_file(path)?;
+    let desugared = desugar_manifest_value(raw_value)?;
+    let manifest: Manifest = serde_json::from_value(desugared)
+        .map_err(|err| ManifestError::Validation(format!("invalid manifest structure: {err}")))?;
+    Ok(lint_manifest_criteria(&manifest))
+}
+
+fn lint_steps_for_criteria(
+    steps: &[ManifestStep],
+    defs: &BTreeMap<&str, &ManifestDefinition>,
+    warnings: &mut Vec<String>,
+) {
+    for step in steps {
+        if let ManifestOperation::Scope {
+            body, criterion, ..
+        } = &step.operation
+        {
+            lint_steps_for_criteria(&body.steps, defs, warnings);
+            match criterion {
+                Some(ManifestScopeCriterion::Inline { steps: c_steps, .. }) => {
+                    lint_criterion_steps(&step.id, c_steps, warnings);
+                }
+                Some(ManifestScopeCriterion::Reference { definition, .. }) => {
+                    if let Some(def) = defs.get(definition.as_str()) {
+                        lint_criterion_steps(&step.id, &def.body.steps, warnings);
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+fn lint_criterion_steps(scope_site: &str, steps: &[ManifestStep], warnings: &mut Vec<String>) {
+    for step in steps {
+        let input_expr = match &step.operation {
+            ManifestOperation::Call { input, .. }
+            | ManifestOperation::Invoke { input, .. }
+            | ManifestOperation::Effect { input, .. } => Some(input),
+            ManifestOperation::Scope { body, .. } => {
+                lint_criterion_steps(scope_site, &body.steps, warnings);
+                None
+            }
+            ManifestOperation::Wait { .. } => None,
+        };
+        if let Some(expr) = input_expr
+            && has_double_nested_candidate_input(expr)
+        {
+            warnings.push(format!(
+                "warning: scope {:?} criterion step {:?} passes `candidate: $input`, which \
+                 double-nests `candidate.candidate` because `$input` inside a Scope.criterion is \
+                 already `{{ input, candidate, attempt }}`; use `scope_envelope: $input` (or pass \
+                 `$input` directly) instead",
+                scope_site, step.id
+            ));
+        }
+    }
+}
+
+fn has_double_nested_candidate_input(expr: &Expression) -> bool {
+    match expr {
+        Expression::Object { fields } => {
+            if matches!(fields.get("candidate"), Some(Expression::Input)) {
+                return true;
+            }
+            fields.values().any(has_double_nested_candidate_input)
+        }
+        Expression::Array { items } => items.iter().any(has_double_nested_candidate_input),
+        Expression::Input | Expression::Binding { .. } | Expression::Literal { .. } => false,
+    }
 }

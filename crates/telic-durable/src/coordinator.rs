@@ -3866,6 +3866,92 @@ impl<S: DurableStore> DurableCoordinator<S> {
         })
     }
 
+    pub(crate) fn read_evolution_partition_templates(
+        &mut self,
+        evolution_id: &str,
+        expected_revision: Option<&str>,
+    ) -> DurableResult<crate::DurableExactRead<Vec<crate::EvolutionTemplateStatus>>> {
+        self.read_current_state_root(|manifest, resolver| {
+            if let Some(expected) = expected_revision {
+                require_exact_query_revision(manifest, expected)?;
+            }
+            let template_entries = crate::state_root::load_evolution_family_entries(
+                manifest,
+                resolver,
+                evolution_protocol::EvolutionStateFamily::TemplateCurrent,
+            )?;
+            let rollout_entries = crate::state_root::load_evolution_family_entries(
+                manifest,
+                resolver,
+                evolution_protocol::EvolutionStateFamily::RolloutCurrent,
+            )?;
+
+            let mut rollouts: BTreeMap<String, evolution_protocol::RolloutDecision> =
+                BTreeMap::new();
+            for entry in rollout_entries {
+                if let evolution_protocol::EvolutionMutation::RolloutCurrent(rc) = entry
+                    && rc.evolution_id() == evolution_id
+                {
+                    rollouts.insert(rc.template_id().to_owned(), rc.decision().clone());
+                }
+            }
+
+            let mut templates: BTreeMap<String, crate::EvolutionTemplateStatus> = BTreeMap::new();
+            for entry in template_entries {
+                if let evolution_protocol::EvolutionMutation::TemplateCurrent(tc) = entry
+                    && tc.evolution_id() == evolution_id
+                {
+                    let tid = tc.template_id().to_owned();
+                    let rollout = rollouts.get(&tid).cloned();
+                    templates.insert(
+                        tid.clone(),
+                        crate::EvolutionTemplateStatus {
+                            template_id: tid,
+                            linked_plan_id: tc.linked_plan_id().to_owned(),
+                            rollout,
+                        },
+                    );
+                }
+            }
+
+            Ok(crate::DurableExactRead {
+                observed_revision: manifest.revision().to_owned(),
+                value: Some(templates.into_values().collect()),
+            })
+        })
+    }
+
+    pub(crate) fn read_evolution_template_current(
+        &mut self,
+        evolution_id: &str,
+        template_id: &str,
+    ) -> DurableResult<
+        crate::DurableExactRead<(evolution_protocol::PlanTemplate, telic_core::SealedPlan)>,
+    > {
+        let family = evolution_protocol::EvolutionStateFamily::TemplateCurrent;
+        let storage_key =
+            evolution_protocol::evolution_state_key(family, evolution_id, template_id, "current")?;
+        self.read_current_state_root(|manifest, resolver| {
+            let value = crate::state_root::load_evolution_mutation(
+                manifest,
+                resolver,
+                family,
+                &storage_key,
+            )?
+            .map(|leaf| match leaf {
+                evolution_protocol::EvolutionMutation::TemplateCurrent(tc) => {
+                    Ok((tc.template().clone(), tc.linked().plan.clone()))
+                }
+                _ => Err(exact_leaf_kind_mismatch("Evolution template")),
+            })
+            .transpose()?;
+            Ok(crate::DurableExactRead {
+                observed_revision: manifest.revision().to_owned(),
+                value,
+            })
+        })
+    }
+
     pub(crate) fn read_execution_step(&mut self, run_id: &str) -> DurableResult<ExecutorStepRead> {
         self.read_current_state_root(|manifest, resolver| {
             let run = load_executor_run_at_manifest(manifest, resolver, run_id)?

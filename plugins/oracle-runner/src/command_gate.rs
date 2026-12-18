@@ -39,13 +39,18 @@ pub struct CommandGateSpec {
 impl CommandGateSpec {
     /// Parse a [`CommandGateSpec`] from an `oracle.verify_command` component input object.
     ///
-    /// Resolves `command`, `cwd`, `env`, `timeout_ms`, and `check_id` from top-level fields,
-    /// falling back to `candidate.worktree_path` / `candidate.cwd` when `cwd` is omitted.
+    /// Resolves `command`, `cwd`, `env`, `timeout_ms`, and `check_id` from top-level fields.
+    /// When `cwd` is omitted, resolves `worktree_path` / `cwd` from:
+    /// 1. `scope_envelope.candidate` (recommended when forwarding `$input` inside `Scope.criterion`),
+    /// 2. top-level `candidate`, or
+    /// 3. legacy double-nested `candidate.candidate` for backwards compatibility.
     #[must_use]
     pub fn from_input(input: &Value) -> Option<Self> {
+        let resolved_candidate = extract_candidate_payload(input);
+
         let command_val = input
             .get("command")
-            .or_else(|| input.get("candidate").and_then(|c| c.get("command")))?;
+            .or_else(|| resolved_candidate.and_then(|c| c.get("command")))?;
         let command: Vec<String> = command_val
             .as_array()?
             .iter()
@@ -59,15 +64,8 @@ impl CommandGateSpec {
             .get("cwd")
             .and_then(Value::as_str)
             .or_else(|| {
-                input
-                    .get("candidate")
-                    .and_then(|c| {
-                        c.get("worktree_path").or_else(|| c.get("cwd")).or_else(|| {
-                            c.get("candidate").and_then(|inner| {
-                                inner.get("worktree_path").or_else(|| inner.get("cwd"))
-                            })
-                        })
-                    })
+                resolved_candidate
+                    .and_then(|c| c.get("worktree_path").or_else(|| c.get("cwd")))
                     .and_then(Value::as_str)
             })
             .filter(|s| !s.is_empty())
@@ -103,6 +101,37 @@ impl CommandGateSpec {
             check_id,
         })
     }
+}
+
+/// Extract the candidate payload from a criterion component input object.
+///
+/// Supports `scope_envelope: { input, candidate, attempt }`, direct `candidate`,
+/// and backwards-compatible unwrapping of accidentally double-nested `candidate.candidate`.
+#[must_use]
+pub fn extract_candidate_payload(input: &Value) -> Option<&Value> {
+    if let Some(envelope) = input.get("scope_envelope") {
+        return envelope.get("candidate").or(Some(envelope));
+    }
+    let candidate = input.get("candidate")?;
+    if is_scope_envelope(candidate) {
+        return candidate.get("candidate");
+    }
+    if candidate.get("worktree_path").is_none()
+        && candidate.get("cwd").is_none()
+        && let Some(inner) = candidate.get("candidate")
+    {
+        return Some(inner);
+    }
+    Some(candidate)
+}
+
+fn is_scope_envelope(value: &Value) -> bool {
+    let Some(obj) = value.as_object() else {
+        return false;
+    };
+    obj.contains_key("candidate")
+        && obj.contains_key("input")
+        && obj.get("attempt").is_some_and(Value::is_u64)
 }
 
 /// Run an external command gate and return a structured [`CriterionVerdict`].

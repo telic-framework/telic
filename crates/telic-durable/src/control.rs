@@ -1181,6 +1181,18 @@ pub struct DurableResourceControl<'a, S> {
 /// Closed M4 persistence authority borrowed from one provider-bound durable
 /// runtime.
 ///
+/// Read-only projection of one registered M4 template head and its active rollout decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvolutionTemplateStatus {
+    /// Registered parent template identity.
+    pub template_id: String,
+    /// Current linked immutable Plan identity.
+    pub linked_plan_id: String,
+    /// Active future-selection rollout decision, if admitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollout: Option<evolution_protocol::RolloutDecision>,
+}
+
 /// The provider registry and target execution binding are fixed by the owning
 /// runtime. Commands carry only semantic intent; exact reads, provider products,
 /// normalized mutations, and the `StateRoot` CAS remain framework-owned.
@@ -1253,6 +1265,47 @@ impl<S: DurableStore> DurableEvolutionControl<'_, S> {
             telic_core::validate_content_id("Evolution template Plan", plan_id)?;
         }
         Ok(read)
+    }
+
+    /// List all registered templates, their current linked Plan IDs, and active rollout
+    /// decisions within one Evolution partition at the current or pinned `StateRoot` revision.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid partition identity, stale revision, corrupt retained
+    /// proof, or storage failure.
+    pub fn read_partition_templates(
+        &mut self,
+        evolution_id: &str,
+        expected_revision: Option<&str>,
+    ) -> DurableResult<DurableExactRead<Vec<EvolutionTemplateStatus>>> {
+        validate_identity("Evolution partition", evolution_id)?;
+        if let Some(rev) = expected_revision {
+            verify_required_query_revision(rev)?;
+        }
+        let read = self
+            .coordinator
+            .read_evolution_partition_templates(evolution_id, expected_revision)?;
+        if let Some(rev) = expected_revision {
+            verify_exact_read_revision(&read.observed_revision, rev)?;
+        }
+        Ok(read)
+    }
+
+    /// Read one exact registered template and its current linked immutable `SealedPlan`.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid partition or template identity, corrupt retained
+    /// proof, or storage failure.
+    pub fn read_template_current(
+        &mut self,
+        evolution_id: &str,
+        template_id: &str,
+    ) -> DurableResult<DurableExactRead<(evolution_protocol::PlanTemplate, telic_core::SealedPlan)>>
+    {
+        validate_identity("Evolution partition", evolution_id)?;
+        validate_identity("Evolution template", template_id)?;
+        self.coordinator
+            .read_evolution_template_current(evolution_id, template_id)
     }
 }
 

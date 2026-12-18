@@ -2606,6 +2606,7 @@ name = "telic-manifest"
 version = "0.1.0"
 dependencies = [
  "jsonschema",
+ "nix",
  "serde",
  "serde_json",
  "sha2",
@@ -2636,12 +2637,14 @@ dependencies = [
 name = "telic-oracle"
 version = "0.1.0"
 dependencies = [
+ "nix",
  "rand 0.9.5",
  "serde",
  "serde_json",
  "sha2",
  "telic-core",
  "telic-runtime",
+ "tempfile",
 ]
 
 [[package]]

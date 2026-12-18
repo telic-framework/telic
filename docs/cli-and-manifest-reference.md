@@ -10,7 +10,7 @@ Build the CLI binary from a source checkout:
 cargo build -p telic-cli
 ```
 
-The resulting binary (`./target/debug/telic`) exposes the following closed command set. On error, direct CLI subcommands print diagnostics to stderr and exit with status `2`.
+The resulting binary (`./target/debug/telic`) exposes the following closed command set. Direct CLI subcommands exit with `0` on success, `1` when blocked by a `no-widening` or rollout gate policy (`telic evolve plan|relink|promote`), and `2` on usage, I/O, validation, or runtime errors.
 
 ### Getting started & inspection
 
@@ -19,7 +19,10 @@ The resulting binary (`./target/debug/telic`) exposes the following closed comma
 | `telic --help` / `telic help` | *(none)* | Print categorized getting-started and engine-protocol help (exits `0`). |
 | `telic demo` | `[evolution\|scale\|convergence\|effects] [--json]` | Run a 1-second zero-setup local demonstration of live evolution (`evolution`, default), bounded virtual scale (`scale`), oracle-gated goal convergence (`convergence`), or honest-effect reconciliation (`effects`, alias `crash-reconcile`). |
 | `telic init` | `[dir] [--template yaml\|typescript\|python\|go\|rust] [--force]` | Scaffold a minimal, immediately runnable starter project (defaults to a self-contained sugared `telic.yaml`). Refuses to overwrite existing files unless `--force` is passed. |
-| `telic inspect` | `--store <sqlite\|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]` | Read-only inspection of persisted runs, occurrences, effects, and waits in a human-readable table/tree (or JSON). |
+| `telic inspect` | `[--store <sqlite\|dir\|sqlite:<path>\|dir:<path>>] [--path <path>] [--workspace <path>] [-C <dir>] [--run <run-id>] [--domain <domain>] [--json]` | Read-only inspection of persisted runs, occurrences, effects, and waits (auto-discovers store from workspace config when omitted). |
+| `telic resume` | `--run <run-id> [manifest] [--workflow <name>] [--store sqlite:<path>] [--takeover] [--reconcile] [--owner <id>] [--lease-ms <ms>] [--json]` | Inspect or durably resume a persisted Run (handles `Completed`, `Ready`, `Waiting`, `Running` with explicit expiry-proven `--takeover`, and `Unknown` effects with explicit `--reconcile`). |
+| `telic backlog` | `<run\|resume\|status> <backlog.yaml> [manifest] [--workflow <name>] [--store sqlite:<path>] [--takeover] [--reconcile] [--continue-on-error] [--json]` | Execute or idempotently resume a DAG backlog directly against durable SQLite `StateRoot` (`run:backlog:<backlog_id>:<task.id>`) with zero external state files. |
+| `telic evolve` | `<plan\|diff\|status\|promote\|rollback\|publish\|register\|relink\|rollout\|observe\|gate\|pin\|restart> [options]` | First-class live evolution CLI over `DurableStoreControl::evolution` with read-only dry-run `no-widening` planning (`plan`/`diff`), Rainbow Deployment visibility (`status`), and safe rollout progression (`promote`/`rollback`). |
 
 ### Engine RPC transport
 
@@ -44,9 +47,9 @@ The resulting binary (`./target/debug/telic`) exposes the following closed comma
 
 | Command | Arguments | Purpose |
 | --- | --- | --- |
-| `telic manifest compile` | `<path> [--package-dir <dir>]...` | Resolve `imports`, lift inline scope criteria, seal the `telic.ir/1` `SealedPlan`, and print canonical JSON `{ binding_digest, imports, plan_id, sealed_plan }`. |
-| `telic apply` | `<path> [--package-dir <dir>]... [--input <json-or-file>] [--store <memory\|sqlite:path>] [--run-id <id>]` | Compile the manifest, run the pre-run `calibration_mutants` gate, execute in `embedded` or `durable` mode, check `policy.min_reach`, and print canonical `telic.apply-report/1` JSON. Exits non-zero when `outcome != "completed"`. |
-| `telic plugin-serve` | `<oracle\|worktree-agent> [--implementation-id <id>] [--revision <rev>]` | Serve one `telic.plugin/1` request over stdin/stdout for the reference `OraclePlugin` or `WorktreeCodingAgentPlugin`. |
+| `telic manifest compile` | `[path] [--workflow <name>] [--package-dir <dir>]... [--workspace <path>] [-C <dir>]` | Resolve workspace defaults and `imports`, lint `Scope.criterion` envelopes, lift inline criteria, seal the `telic.ir/1` `SealedPlan`, and print canonical JSON `{ binding_digest, imports, plan_id, sealed_plan }`. |
+| `telic apply` | `[path] [--workflow <name>] [--backlog <file>] [--package-dir <dir>]... [--input <json-or-file>] [--store <memory\|sqlite:path>] [--run-id <id>] [--workspace <path>] [-C <dir>]` | Compile the manifest (or run a durable multi-task `--backlog`), execute pre-run `calibration_mutants`, run in `embedded` or `durable` mode with co-located `SqliteClock`, check `policy.min_reach`, and print canonical `telic.apply-report/1` JSON. |
+| `telic plugin-serve` | `<oracle\|command-oracle\|worktree-agent\|cli-agent> [options]` | Serve one `telic.plugin/1` request over stdin/stdout for `OraclePlugin` (including 4-state `command-oracle` calibration via `--gate-argv`, `--mutants-file`, `--repo-root`) or `WorktreeCodingAgentPlugin` (`cli-agent` via direct `--exec-argv`, `--prompt-mode stdin\|file\|arg`, `--timeout-ms`). |
 
 ## 2. `telic.engine/1` RPC protocol summary
 
@@ -129,7 +132,11 @@ Each step declares a stable site `id` plus `op`:
 - `op: effect` — `{ effect, input, occurrence, bind? }`
 - `op: scope` — `{ body, convergence?, criterion?, bind? }`
   - `convergence`: `{ max_attempts: 1..=32, context_bind? }` (requires `criterion`)
-  - `criterion`: either `{ definition, independent_binding? }` or inline `{ steps, result, independent_binding?, input_schema?, output_schema? }` (deterministically lifted into `<scope_site_id>.criterion`)
+  - `criterion`: either `{ definition, independent_binding? }` or inline `{ steps, result, independent_binding?, input_schema?, output_schema? }` (deterministically lifted into `<scope_site_id>.criterion`). Inside a `Scope.criterion`, `$input` is already the scope envelope `{ input, candidate, attempt }`; pass `scope_envelope: $input` (rather than `candidate: $input`) to command-gate components to avoid double-nesting `candidate.candidate`.
+
+### Workspace auto-discovery (`telic.workspace.*` / `telic/workspace.*`)
+
+When manifest, workflow, package directory, or store flags are omitted on `telic apply`, `telic manifest compile`, `telic inspect`, `telic resume`, `telic backlog`, or `telic evolve`, Telic walks upward from the starting directory (CWD or `-C`/`--chdir`) and stops at the nearest `.git` boundary (file or directory). In each directory it checks `telic.workspace.yaml`, `telic.workspace.yml`, `telic.workspace.json`, `telic/workspace.yaml`, and `telic/workspace.json` (failing closed if more than one exists in the same directory), and merges an optional gitignored `.telic/config.local.{yaml,json}` override. Precedence is strictly `CLI flags > TELIC_* env > .telic/config.local.* > repo workspace file > manifest policy`.
 
 ### Provider bindings (`bindings.providers[]`)
 

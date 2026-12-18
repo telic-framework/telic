@@ -5726,6 +5726,33 @@ pub(crate) fn load_evolution_mutation<R: StateRootResolver + ?Sized>(
     Ok(mutation)
 }
 
+/// Materialize all authenticated Evolution leaves for one normalized family from a pinned `StateRoot`.
+pub(crate) fn load_evolution_family_entries<R: StateRootResolver + ?Sized>(
+    manifest: &StateRootManifest,
+    resolver: &mut R,
+    family: telic_profile_protocol::evolution::EvolutionStateFamily,
+) -> DurableResult<Vec<telic_profile_protocol::evolution::EvolutionMutation>> {
+    manifest.verify()?;
+    ensure_resolver_pinned(manifest, resolver)?;
+    let mut overlay = ObjectOverlay::new(resolver);
+    let raw_map = materialize_map(manifest.roots.evolution.state(family), &mut overlay)?;
+    let mut entries = Vec::with_capacity(raw_map.len());
+    for (storage_key, value) in raw_map {
+        let mutation: telic_profile_protocol::evolution::EvolutionMutation =
+            value.decode(StateRootLeafKind::EvolutionMutation)?;
+        mutation.verify()?;
+        if mutation.family() != family || mutation.storage_key()?.1 != storage_key {
+            return Err(DurableError::Integrity {
+                code: "state_root_evolution_mutation_key_mismatch".to_owned(),
+                message: "Evolution normalized leaf changed its exact family or storage key"
+                    .to_owned(),
+            });
+        }
+        entries.push(mutation);
+    }
+    Ok(entries)
+}
+
 /// Resolve one exact M3 Virtual scheduler current from a pinned `StateRoot`.
 pub(crate) fn load_virtual_current<R: StateRootResolver + ?Sized>(
     manifest: &StateRootManifest,

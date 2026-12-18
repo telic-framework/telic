@@ -46,6 +46,9 @@ use telic_runtime::{
 };
 use telic_store_sqlite::SqliteStore;
 
+mod backlog;
+mod evolve;
+mod resume;
 mod ux;
 
 const ENGINE_RPC_READ_POLL_MILLIS: u16 = 25;
@@ -117,6 +120,9 @@ enum EngineResponse {
 fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
+        if error.is::<evolve::PolicyBlockedError>() {
+            std::process::exit(1);
+        }
         std::process::exit(2);
     }
 }
@@ -174,6 +180,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             run_manifest_compile(&arguments[2..])
         }
         Some("apply") => run_manifest_apply(&arguments[1..]),
+        Some("resume") => resume::run_resume_cli(&arguments[1..]),
+        Some("backlog") => backlog::run_backlog_cli(&arguments[1..]),
+        Some("evolve") => evolve::run_evolve_cli(&arguments[1..]),
         Some("plugin-serve") => run_plugin_serve(&arguments[1..]),
         Some("run") => {
             let plan: SealedPlan = read_path(argument_value(&arguments, "--plan")?)?;
@@ -188,19 +197,35 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             print_json(&result)
         }
         _ => Err(
-            "usage: telic <rpc|seal|verify|run|manifest compile|apply|plugin-serve|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]; run requires --plan, --input, --plugin-target, and --run-id"
+            "usage: telic <demo|init|inspect|apply|resume|backlog|evolve|manifest compile|plugin-serve|rpc|seal|verify|run|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]"
                 .into(),
         ),
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let kind = args
-        .first()
-        .map(String::as_str)
-        .ok_or("usage: telic plugin-serve <oracle|worktree-agent> [--implementation-id <id>] [--revision <rev>]")?;
+    let kind = args.first().map(String::as_str).ok_or(
+        "usage: telic plugin-serve <oracle|command-oracle|worktree-agent|cli-agent> [options]",
+    )?;
     let mut implementation_id: Option<String> = None;
     let mut revision: Option<String> = None;
+
+    // worktree-agent / cli-agent options
+    let mut exec_argv: Vec<String> = Vec::new();
+    let mut exec_json: Option<Vec<String>> = None;
+    let mut prompt_mode: Option<telic_manifest::PromptMode> = None;
+    let mut prompt_placeholder: Option<String> = None;
+    let mut timeout_ms: Option<u64> = None;
+
+    // oracle / command-oracle options
+    let mut gate_argv: Vec<String> = Vec::new();
+    let mut gate_json: Option<Vec<String>> = None;
+    let mut mutants_file: Option<PathBuf> = None;
+    let mut repo_root: Option<PathBuf> = None;
+    let mut timeout_multiplier: Option<f64> = None;
+    let mut min_timeout_ms: Option<u64> = None;
+
     let mut idx = 1_usize;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -216,6 +241,97 @@ fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 let value = args.get(idx).ok_or("--revision requires a value")?;
                 revision = Some(value.clone());
             }
+            "--exec-argv" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--exec-argv requires an argument")?;
+                exec_argv.push(value.clone());
+            }
+            "--exec-json" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--exec-json requires a JSON string array")?;
+                exec_json = Some(parse_strict_string_array_json(value, "--exec-json")?);
+            }
+            "--prompt-mode" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--prompt-mode requires stdin, file, or arg")?;
+                prompt_mode = Some(telic_manifest::PromptMode::parse(value)?);
+            }
+            "--prompt-placeholder" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--prompt-placeholder requires a token")?;
+                prompt_placeholder = Some(value.clone());
+            }
+            "--timeout-ms" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--timeout-ms requires a positive integer")?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --timeout-ms value {value:?}"))?;
+                if parsed == 0 {
+                    return Err("--timeout-ms must be >= 1".into());
+                }
+                timeout_ms = Some(parsed);
+            }
+            "--gate-argv" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--gate-argv requires an argument")?;
+                gate_argv.push(value.clone());
+            }
+            "--gate-json" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--gate-json requires a JSON string array")?;
+                gate_json = Some(parse_strict_string_array_json(value, "--gate-json")?);
+            }
+            "--mutants-file" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--mutants-file requires a YAML/JSON file path")?;
+                mutants_file = Some(PathBuf::from(value));
+            }
+            "--repo-root" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--repo-root requires a directory path")?;
+                repo_root = Some(PathBuf::from(value));
+            }
+            "--timeout-multiplier" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--timeout-multiplier requires a positive number")?;
+                let parsed: f64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --timeout-multiplier value {value:?}"))?;
+                if !parsed.is_finite() || parsed <= 0.0 {
+                    return Err("--timeout-multiplier must be finite and > 0.0".into());
+                }
+                timeout_multiplier = Some(parsed);
+            }
+            "--min-timeout-ms" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--min-timeout-ms requires a positive integer")?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --min-timeout-ms value {value:?}"))?;
+                if parsed == 0 {
+                    return Err("--min-timeout-ms must be >= 1".into());
+                }
+                min_timeout_ms = Some(parsed);
+            }
             other => {
                 return Err(format!("unknown option {other:?} for plugin-serve").into());
             }
@@ -224,35 +340,120 @@ fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     match kind {
-        "oracle" => {
+        "oracle" | "command-oracle" => {
+            if !exec_argv.is_empty()
+                || exec_json.is_some()
+                || prompt_mode.is_some()
+                || prompt_placeholder.is_some()
+                || timeout_ms.is_some()
+            {
+                return Err(format!(
+                    "worktree/cli-agent options (--exec-argv/--exec-json/--prompt-mode/--prompt-placeholder/--timeout-ms) are not valid for `plugin-serve {kind}`"
+                )
+                .into());
+            }
+            if !gate_argv.is_empty() && gate_json.is_some() {
+                return Err("cannot specify both --gate-argv and --gate-json".into());
+            }
             let impl_id = implementation_id
                 .unwrap_or_else(|| telic_oracle::ORACLE_IMPLEMENTATION_ID.to_owned());
             let rev =
                 revision.unwrap_or_else(|| telic_oracle::ORACLE_IMPLEMENTATION_REVISION.to_owned());
-            let mut plugin = telic_oracle::OraclePlugin::with_identity_and_revision(impl_id, rev);
+            let gate_command = gate_json.unwrap_or(gate_argv);
+            let cal_cfg = telic_oracle::CommandCalibrationConfig {
+                gate_command,
+                repo_root,
+                mutants_file,
+                timeout_multiplier,
+                min_timeout_ms,
+            };
+            let mut plugin = if cal_cfg.is_configured() || kind == "command-oracle" {
+                telic_oracle::OraclePlugin::with_command_calibration(impl_id, rev, cal_cfg)
+            } else {
+                telic_oracle::OraclePlugin::with_identity_and_revision(impl_id, rev)
+            };
             telic_oracle::serve_plugin_host_stdio(&mut plugin)
         }
-        "worktree-agent" => {
+        "worktree-agent" | "cli-agent" => {
+            if !gate_argv.is_empty()
+                || gate_json.is_some()
+                || mutants_file.is_some()
+                || repo_root.is_some()
+                || timeout_multiplier.is_some()
+                || min_timeout_ms.is_some()
+            {
+                return Err(format!(
+                    "oracle calibration options (--gate-argv/--gate-json/--mutants-file/--repo-root/--timeout-multiplier/--min-timeout-ms) are not valid for `plugin-serve {kind}`"
+                )
+                .into());
+            }
+            if !exec_argv.is_empty() && exec_json.is_some() {
+                return Err("cannot specify both --exec-argv and --exec-json".into());
+            }
             let impl_id = implementation_id
                 .unwrap_or_else(|| telic_manifest::WORKTREE_AGENT_IMPLEMENTATION_ID.to_owned());
             let rev =
                 revision.unwrap_or_else(|| telic_manifest::WORKTREE_AGENT_REVISION.to_owned());
+            let combined_argv = exec_json.unwrap_or(exec_argv);
+            let exec_config = if combined_argv.is_empty() {
+                if prompt_mode.is_some() || prompt_placeholder.is_some() || timeout_ms.is_some() {
+                    return Err(
+                        "--prompt-mode, --prompt-placeholder, and --timeout-ms require --exec-argv or --exec-json"
+                            .into(),
+                    );
+                }
+                None
+            } else {
+                Some(telic_manifest::WorktreeExecConfig {
+                    exec_argv: combined_argv,
+                    prompt_mode: prompt_mode.unwrap_or_default(),
+                    prompt_placeholder,
+                    timeout_ms: timeout_ms
+                        .unwrap_or(telic_manifest::DEFAULT_WORKTREE_EXEC_TIMEOUT_MS),
+                })
+            };
             let mut plugin =
-                telic_manifest::WorktreeCodingAgentPlugin::with_identity_and_revision(impl_id, rev);
+                telic_manifest::WorktreeCodingAgentPlugin::with_config(impl_id, rev, exec_config)?;
             telic_oracle::serve_plugin_host_stdio(&mut plugin)
         }
         other => Err(format!(
-            "unknown plugin-serve kind {other:?}; expected `oracle` or `worktree-agent`"
+            "unknown plugin-serve kind {other:?}; expected `oracle`, `command-oracle`, `worktree-agent`, or `cli-agent`"
         )
         .into()),
     }
 }
 
+fn parse_strict_string_array_json(
+    raw: &str,
+    flag_name: &str,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let val = decode_strict_json_value(raw.as_bytes())
+        .map_err(|err| format!("invalid JSON for {flag_name}: {err}"))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| format!("{flag_name} must be a JSON array of non-empty strings"))?;
+    if arr.is_empty() {
+        return Err(format!("{flag_name} array must be non-empty").into());
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{flag_name} entries must all be non-empty strings"))?;
+        out.push(s.to_owned());
+    }
+    Ok(out)
+}
+
+struct ManifestCompileArgs {
+    overrides: telic_manifest::WorkspaceOverrides,
+}
+
 fn parse_manifest_compile_args(
     args: &[String],
-) -> Result<(PathBuf, Vec<PathBuf>), Box<dyn std::error::Error>> {
-    let mut path: Option<PathBuf> = None;
-    let mut package_dirs: Vec<PathBuf> = Vec::new();
+) -> Result<ManifestCompileArgs, Box<dyn std::error::Error>> {
+    let mut overrides = telic_manifest::WorkspaceOverrides::default();
     let mut idx = 0_usize;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -261,26 +462,56 @@ fn parse_manifest_compile_args(
                 let value = args
                     .get(idx)
                     .ok_or("--package-dir requires a directory path")?;
-                package_dirs.push(PathBuf::from(value));
+                overrides.package_dirs.push(PathBuf::from(value));
+            }
+            "--workflow" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--workflow requires a workflow name")?;
+                overrides.workflow = Some(value.clone());
+            }
+            "--workspace" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--workspace requires a workspace config path")?;
+                overrides.workspace = Some(PathBuf::from(value));
+            }
+            "-C" | "--chdir" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("-C/--chdir requires a directory path")?;
+                overrides.chdir = Some(PathBuf::from(value));
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown option {flag:?} for manifest compile").into());
             }
             positional => {
-                if path.replace(PathBuf::from(positional)).is_some() {
+                if overrides
+                    .manifest
+                    .replace(PathBuf::from(positional))
+                    .is_some()
+                {
                     return Err("manifest compile accepts exactly one manifest path".into());
                 }
             }
         }
         idx += 1;
     }
-    let path = path.ok_or("manifest compile requires a <path> argument")?;
-    Ok((path, package_dirs))
+    Ok(ManifestCompileArgs { overrides })
 }
 
 fn run_manifest_compile(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let (path, package_dirs) = parse_manifest_compile_args(args)?;
-    let compiled = telic_manifest::compile_manifest(&path, &package_dirs)?;
+    let parsed = parse_manifest_compile_args(args)?;
+    let env = telic_manifest::WorkspaceEnv::from_process();
+    let resolved = telic_manifest::resolve_workspace(&parsed.overrides, &env)?;
+    let path = resolved.manifest.ok_or(
+        "manifest compile requires a <path> argument (or a workspace configuration defining manifest/default_workflow)",
+    )?;
+    for warning in telic_manifest::lint_manifest_file(&path)? {
+        eprintln!("{warning}");
+    }
+    let compiled = telic_manifest::compile_manifest(&path, &resolved.package_dirs)?;
     let summary = serde_json::json!({
         "plan_id": compiled.plan_id,
         "sealed_plan": compiled.sealed_plan,
@@ -292,20 +523,30 @@ fn run_manifest_compile(args: &[String]) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct ManifestApplyArgs {
-    path: PathBuf,
-    package_dirs: Vec<PathBuf>,
-    options: telic_manifest::ApplyOptions,
+    overrides: telic_manifest::WorkspaceOverrides,
+    raw_input: Option<String>,
+    run_id: Option<String>,
+    backlog: Option<PathBuf>,
+    takeover: bool,
+    reconcile: bool,
+    continue_on_error: bool,
+    as_json: bool,
 }
 
+#[allow(clippy::too_many_lines)]
 fn parse_manifest_apply_args(
     args: &[String],
 ) -> Result<ManifestApplyArgs, Box<dyn std::error::Error>> {
-    let mut path: Option<PathBuf> = None;
-    let mut package_dirs: Vec<PathBuf> = Vec::new();
-    let mut input = Value::Object(serde_json::Map::new());
-    let mut store_override: Option<String> = None;
+    let mut overrides = telic_manifest::WorkspaceOverrides::default();
+    let mut raw_input: Option<String> = None;
     let mut run_id: Option<String> = None;
+    let mut backlog: Option<PathBuf> = None;
+    let mut takeover = false;
+    let mut reconcile = false;
+    let mut continue_on_error = false;
+    let mut as_json = false;
 
     let mut idx = 0_usize;
     while idx < args.len() {
@@ -315,37 +556,66 @@ fn parse_manifest_apply_args(
                 let value = args
                     .get(idx)
                     .ok_or("--package-dir requires a directory path")?;
-                package_dirs.push(PathBuf::from(value));
+                overrides.package_dirs.push(PathBuf::from(value));
+            }
+            "--workflow" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--workflow requires a workflow name")?;
+                overrides.workflow = Some(value.clone());
+            }
+            "--workspace" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--workspace requires a workspace config path")?;
+                overrides.workspace = Some(PathBuf::from(value));
+            }
+            "-C" | "--chdir" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("-C/--chdir requires a directory path")?;
+                overrides.chdir = Some(PathBuf::from(value));
             }
             "--input" => {
                 idx += 1;
                 let value = args
                     .get(idx)
                     .ok_or("--input requires a JSON value or file path")?;
-                input = if Path::new(value).is_file() {
-                    let bytes = fs::read(value)?;
-                    decode_strict_json_value(&bytes)?
-                } else {
-                    decode_strict_json_value(value.as_bytes())?
-                };
+                raw_input = Some(value.clone());
             }
             "--store" => {
                 idx += 1;
                 let value = args
                     .get(idx)
                     .ok_or("--store requires memory or sqlite:<path>")?;
-                store_override = Some(value.clone());
+                overrides.store = Some(value.clone());
             }
             "--run-id" => {
                 idx += 1;
                 let value = args.get(idx).ok_or("--run-id requires a run identity")?;
                 run_id = Some(value.clone());
             }
+            "--backlog" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--backlog requires a backlog YAML/JSON file path")?;
+                backlog = Some(PathBuf::from(value));
+            }
+            "--takeover" => takeover = true,
+            "--reconcile" => reconcile = true,
+            "--continue-on-error" => continue_on_error = true,
+            "--json" => as_json = true,
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown option {flag:?} for apply").into());
             }
             positional => {
-                if path.replace(PathBuf::from(positional)).is_some() {
+                if overrides
+                    .manifest
+                    .replace(PathBuf::from(positional))
+                    .is_some()
+                {
                     return Err("apply accepts exactly one manifest path".into());
                 }
             }
@@ -353,22 +623,104 @@ fn parse_manifest_apply_args(
         idx += 1;
     }
 
-    let path = path.ok_or("apply requires a <path> argument")?;
     Ok(ManifestApplyArgs {
-        path,
-        package_dirs,
-        options: telic_manifest::ApplyOptions {
-            input,
-            store_override,
-            run_id,
-        },
+        overrides,
+        raw_input,
+        run_id,
+        backlog,
+        takeover,
+        reconcile,
+        continue_on_error,
+        as_json,
     })
 }
 
 fn run_manifest_apply(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let parsed = parse_manifest_apply_args(args)?;
-    let compiled = telic_manifest::compile_manifest(&parsed.path, &parsed.package_dirs)?;
-    let report = telic_manifest::apply_manifest(&compiled, &parsed.options)?;
+    if let Some(backlog_path) = parsed.backlog {
+        if parsed.raw_input.is_some() || parsed.run_id.is_some() {
+            return Err("apply --backlog cannot be combined with --input or --run-id".into());
+        }
+        return backlog::execute_backlog_request(&backlog::BacklogCliRequest {
+            subcommand: "run".to_owned(),
+            backlog_path,
+            overrides: parsed.overrides,
+            domain: None,
+            takeover: parsed.takeover,
+            reconcile: parsed.reconcile,
+            continue_on_error: parsed.continue_on_error,
+            owner: resume::DEFAULT_CLI_OWNER.to_owned(),
+            lease_ms: resume::DEFAULT_CLI_LEASE_MS,
+            as_json: parsed.as_json,
+        });
+    }
+
+    let env = telic_manifest::WorkspaceEnv::from_process();
+    let resolved = telic_manifest::resolve_workspace(&parsed.overrides, &env)?;
+    let path = resolved.manifest.ok_or(
+        "apply requires a <path> argument (or a workspace configuration defining manifest/default_workflow)",
+    )?;
+    let input = match parsed.raw_input.as_deref() {
+        None => Value::Object(serde_json::Map::new()),
+        Some(raw) => {
+            let direct = Path::new(raw);
+            let chdir_candidate = resolved.start_dir.join(raw);
+            if direct.is_file() {
+                decode_strict_json_value(&fs::read(direct)?)?
+            } else if chdir_candidate.is_file() {
+                decode_strict_json_value(&fs::read(chdir_candidate)?)?
+            } else {
+                decode_strict_json_value(raw.as_bytes())?
+            }
+        }
+    };
+    for warning in telic_manifest::lint_manifest_file(&path)? {
+        eprintln!("{warning}");
+    }
+    let mut compiled = telic_manifest::compile_manifest(&path, &resolved.package_dirs)?;
+    compiled.apply_workspace_env(&resolved.env);
+    let effective_store = resolved
+        .store
+        .clone()
+        .or_else(|| compiled.policy.store.clone());
+    let options = telic_manifest::ApplyOptions {
+        input,
+        store_override: resolved.store,
+        run_id: parsed.run_id,
+    };
+
+    let report = if let Some(sqlite_path_str) = effective_store
+        .as_deref()
+        .and_then(|spec| spec.strip_prefix("sqlite:"))
+    {
+        let sqlite_path = PathBuf::from(sqlite_path_str);
+        if let Some(parent) = sqlite_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        let effective_run_id = options
+            .run_id
+            .clone()
+            .unwrap_or_else(|| format!("run:manifest:{}", compiled.sealed_plan.candidate.name));
+        let mut clock = resume::open_manifest_clock(&sqlite_path)?;
+        let scope = execution_clock_scope(&effective_run_id)?;
+        let obs = clock.observe(&scope)?;
+        let store = SqliteStore::open(&sqlite_path, telic_manifest::MANIFEST_STORE_DOMAIN)?;
+        let ledger = telic_manifest::DispatchLedger::new();
+        telic_manifest::apply_manifest_with_store_and_clock(
+            &compiled,
+            &options,
+            &ledger,
+            store,
+            clock,
+            obs.reference(),
+            resume::DEFAULT_CLI_OWNER,
+            resume::DEFAULT_CLI_LEASE_MS,
+        )?
+    } else {
+        telic_manifest::apply_manifest(&compiled, &options)?
+    };
     let canonical = telic_core::canonical_bytes(&report)?;
     println!("{}", String::from_utf8(canonical)?);
     if !report.is_success() {

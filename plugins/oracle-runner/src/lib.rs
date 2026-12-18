@@ -10,15 +10,22 @@
 
 #![forbid(unsafe_code)]
 
+mod command_calibration;
 mod command_gate;
 mod drivers;
 mod engine;
 mod model;
 mod plugin;
 
+pub use command_calibration::{
+    CommandCalibrationConfig, CommandCalibrationFile, CommandCalibrationReport, CommandMutantSpec,
+    DEFAULT_CALIBRATION_MIN_TIMEOUT_MS, DEFAULT_CALIBRATION_TIMEOUT_MULTIPLIER, MutantReplace,
+    MutantWriteFile, load_command_calibration_file, parse_strict_calibration_yaml,
+    run_command_calibration,
+};
 pub use command_gate::{
     CommandGateSpec, DEFAULT_COMMAND_GATE_CHECK_ID, DEFAULT_COMMAND_GATE_TIMEOUT_MS,
-    MAX_COMMAND_OUTPUT_BYTES, run_command_gate,
+    MAX_COMMAND_OUTPUT_BYTES, extract_candidate_payload, run_command_gate,
 };
 
 pub use drivers::{KernelRefinementDriver, PatchSafetyDriver, StateMachineDriver, builtin_driver};

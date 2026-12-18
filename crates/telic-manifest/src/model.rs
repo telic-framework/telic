@@ -399,6 +399,21 @@ pub struct CompiledManifest {
     pub provider_execs: BTreeMap<String, SubprocessProviderSpec>,
 }
 
+impl CompiledManifest {
+    /// Merge workspace-level environment variables as defaults under every external
+    /// subprocess provider's explicit `env` map (provider-specific keys take precedence).
+    pub fn apply_workspace_env(&mut self, workspace_env: &BTreeMap<String, String>) {
+        if workspace_env.is_empty() {
+            return;
+        }
+        for spec in self.provider_execs.values_mut() {
+            for (key, val) in workspace_env {
+                spec.env.entry(key.clone()).or_insert_with(|| val.clone());
+            }
+        }
+    }
+}
+
 /// Resolved external subprocess specification for a `telic.plugin/1` provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
