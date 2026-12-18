@@ -46,6 +46,8 @@ use telic_runtime::{
 };
 use telic_store_sqlite::SqliteStore;
 
+mod backlog;
+mod resume;
 mod ux;
 
 const ENGINE_RPC_READ_POLL_MILLIS: u16 = 25;
@@ -174,6 +176,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             run_manifest_compile(&arguments[2..])
         }
         Some("apply") => run_manifest_apply(&arguments[1..]),
+        Some("resume") => resume::run_resume_cli(&arguments[1..]),
+        Some("backlog") => backlog::run_backlog_cli(&arguments[1..]),
         Some("plugin-serve") => run_plugin_serve(&arguments[1..]),
         Some("run") => {
             let plan: SealedPlan = read_path(argument_value(&arguments, "--plan")?)?;
@@ -188,7 +192,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             print_json(&result)
         }
         _ => Err(
-            "usage: telic <rpc|seal|verify|run|manifest compile|apply|plugin-serve|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]; run requires --plan, --input, --plugin-target, and --run-id"
+            "usage: telic <demo|init|inspect|apply|resume|backlog|manifest compile|plugin-serve|rpc|seal|verify|run|resource seal|wait-activation verify|durable-command verify|evolution-command verify|live-evolution-command verify> [options]"
                 .into(),
         ),
     }
@@ -514,18 +518,30 @@ fn run_manifest_compile(args: &[String]) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct ManifestApplyArgs {
     overrides: telic_manifest::WorkspaceOverrides,
     raw_input: Option<String>,
     run_id: Option<String>,
+    backlog: Option<PathBuf>,
+    takeover: bool,
+    reconcile: bool,
+    continue_on_error: bool,
+    as_json: bool,
 }
 
+#[allow(clippy::too_many_lines)]
 fn parse_manifest_apply_args(
     args: &[String],
 ) -> Result<ManifestApplyArgs, Box<dyn std::error::Error>> {
     let mut overrides = telic_manifest::WorkspaceOverrides::default();
     let mut raw_input: Option<String> = None;
     let mut run_id: Option<String> = None;
+    let mut backlog: Option<PathBuf> = None;
+    let mut takeover = false;
+    let mut reconcile = false;
+    let mut continue_on_error = false;
+    let mut as_json = false;
 
     let mut idx = 0_usize;
     while idx < args.len() {
@@ -575,6 +591,17 @@ fn parse_manifest_apply_args(
                 let value = args.get(idx).ok_or("--run-id requires a run identity")?;
                 run_id = Some(value.clone());
             }
+            "--backlog" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--backlog requires a backlog YAML/JSON file path")?;
+                backlog = Some(PathBuf::from(value));
+            }
+            "--takeover" => takeover = true,
+            "--reconcile" => reconcile = true,
+            "--continue-on-error" => continue_on_error = true,
+            "--json" => as_json = true,
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown option {flag:?} for apply").into());
             }
@@ -595,11 +622,34 @@ fn parse_manifest_apply_args(
         overrides,
         raw_input,
         run_id,
+        backlog,
+        takeover,
+        reconcile,
+        continue_on_error,
+        as_json,
     })
 }
 
 fn run_manifest_apply(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let parsed = parse_manifest_apply_args(args)?;
+    if let Some(backlog_path) = parsed.backlog {
+        if parsed.raw_input.is_some() || parsed.run_id.is_some() {
+            return Err("apply --backlog cannot be combined with --input or --run-id".into());
+        }
+        return backlog::execute_backlog_request(&backlog::BacklogCliRequest {
+            subcommand: "run".to_owned(),
+            backlog_path,
+            overrides: parsed.overrides,
+            domain: None,
+            takeover: parsed.takeover,
+            reconcile: parsed.reconcile,
+            continue_on_error: parsed.continue_on_error,
+            owner: resume::DEFAULT_CLI_OWNER.to_owned(),
+            lease_ms: resume::DEFAULT_CLI_LEASE_MS,
+            as_json: parsed.as_json,
+        });
+    }
+
     let env = telic_manifest::WorkspaceEnv::from_process();
     let resolved = telic_manifest::resolve_workspace(&parsed.overrides, &env)?;
     let path = resolved.manifest.ok_or(
@@ -624,12 +674,48 @@ fn run_manifest_apply(args: &[String]) -> Result<(), Box<dyn std::error::Error>>
     }
     let mut compiled = telic_manifest::compile_manifest(&path, &resolved.package_dirs)?;
     compiled.apply_workspace_env(&resolved.env);
+    let effective_store = resolved
+        .store
+        .clone()
+        .or_else(|| compiled.policy.store.clone());
     let options = telic_manifest::ApplyOptions {
         input,
         store_override: resolved.store,
         run_id: parsed.run_id,
     };
-    let report = telic_manifest::apply_manifest(&compiled, &options)?;
+
+    let report = if let Some(sqlite_path_str) = effective_store
+        .as_deref()
+        .and_then(|spec| spec.strip_prefix("sqlite:"))
+    {
+        let sqlite_path = PathBuf::from(sqlite_path_str);
+        if let Some(parent) = sqlite_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        let effective_run_id = options
+            .run_id
+            .clone()
+            .unwrap_or_else(|| format!("run:manifest:{}", compiled.sealed_plan.candidate.name));
+        let mut clock = resume::open_manifest_clock(&sqlite_path)?;
+        let scope = execution_clock_scope(&effective_run_id)?;
+        let obs = clock.observe(&scope)?;
+        let store = SqliteStore::open(&sqlite_path, telic_manifest::MANIFEST_STORE_DOMAIN)?;
+        let ledger = telic_manifest::DispatchLedger::new();
+        telic_manifest::apply_manifest_with_store_and_clock(
+            &compiled,
+            &options,
+            &ledger,
+            store,
+            clock,
+            obs.reference(),
+            resume::DEFAULT_CLI_OWNER,
+            resume::DEFAULT_CLI_LEASE_MS,
+        )?
+    } else {
+        telic_manifest::apply_manifest(&compiled, &options)?
+    };
     let canonical = telic_core::canonical_bytes(&report)?;
     println!("{}", String::from_utf8(canonical)?);
     if !report.is_success() {

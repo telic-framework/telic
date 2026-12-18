@@ -32,6 +32,13 @@ use crate::model::{
 use crate::providers::{DispatchLedger, build_builtin_router};
 use crate::subprocess::SubprocessPluginHost;
 
+/// Default `SQLite` domain name used by `telic apply`, `telic resume`, and `telic backlog`.
+pub const MANIFEST_STORE_DOMAIN: &str = "manifest-apply";
+/// Stable logical clock source ID used by `telic apply`, `telic resume`, and `telic backlog`.
+pub const MANIFEST_CLOCK_SOURCE_ID: &str = "clock:telic-manifest";
+/// Frozen logical clock generation seed for manifest durable execution.
+pub const MANIFEST_CLOCK_DOMAIN: &str = "telic.manifest.deterministic-clock/1";
+
 /// Execute a [`CompiledManifest`] with calibration mutant survival gate and `min_reach` checks.
 ///
 /// # Errors
@@ -80,8 +87,6 @@ pub fn apply_manifest_with_ledger(
             diagnostic_artifact: None,
         });
     }
-    let killed = gate.killed;
-    let survived = gate.survived;
 
     // Phase 2: Execute the sealed Plan in embedded or durable mode.
     let effective_store = options
@@ -102,7 +107,85 @@ pub fn apply_manifest_with_ledger(
         execute_embedded(compiled, &run_id, &input, ledger)?
     };
 
-    // Phase 3: Check `policy.min_reach` coverage against observed state tags.
+    Ok(finalize_apply_report(
+        compiled,
+        run_id,
+        gate.killed,
+        gate.survived,
+        exec,
+    ))
+}
+
+/// Execute a [`CompiledManifest`] against an explicit durable [`DurableStore`] and
+/// [`ExecutionClockAuthority`] (such as a co-located `SqliteClock`), running calibration
+/// pre-checks and `min_reach` enforcement.
+///
+/// # Errors
+///
+/// Returns an error on infrastructure or configuration failures.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_manifest_with_store_and_clock<
+    S: DurableStore,
+    C: ExecutionClockAuthority + 'static,
+>(
+    compiled: &CompiledManifest,
+    options: &ApplyOptions,
+    ledger: &DispatchLedger,
+    store: S,
+    clock: C,
+    clock_ref: ClockObservationRef,
+    owner: &str,
+    lease_ttl: u64,
+) -> ManifestResult<ApplyReport> {
+    let run_id = options
+        .run_id
+        .clone()
+        .unwrap_or_else(|| format!("run:manifest:{}", compiled.sealed_plan.candidate.name));
+
+    let gate = run_calibration_gate(compiled)?;
+    if !gate.passed {
+        return Ok(ApplyReport {
+            report_version: APPLY_REPORT_VERSION.to_owned(),
+            plan_id: compiled.plan_id.clone(),
+            run_id,
+            outcome: "calibration_failed".to_owned(),
+            calibration_mutants_killed: gate.killed,
+            calibration_mutants_survived: gate.survived,
+            reached_states: Vec::new(),
+            attempts: 0,
+            witness: None,
+            result: None,
+            error: gate.error,
+            diagnostic_artifact: None,
+        });
+    }
+
+    let input = if options.input.is_null() {
+        json!({})
+    } else {
+        options.input.clone()
+    };
+
+    let exec = execute_durable_with_store_and_clock(
+        compiled, &run_id, &input, store, clock, clock_ref, owner, lease_ttl, ledger,
+    )?;
+
+    Ok(finalize_apply_report(
+        compiled,
+        run_id,
+        gate.killed,
+        gate.survived,
+        exec,
+    ))
+}
+
+fn finalize_apply_report(
+    compiled: &CompiledManifest,
+    run_id: String,
+    killed: Vec<String>,
+    survived: Vec<String>,
+    exec: ExecSummary,
+) -> ApplyReport {
     let mut reached_set: BTreeSet<String> = exec.reached_states.into_iter().collect();
     if let Some(witness) = &exec.witness
         && let CriterionVerdict::Satisfied { evidence } = &witness.verdict_value
@@ -134,7 +217,7 @@ pub fn apply_manifest_with_ledger(
         }
     }
 
-    Ok(ApplyReport {
+    ApplyReport {
         report_version: APPLY_REPORT_VERSION.to_owned(),
         plan_id: compiled.plan_id.clone(),
         run_id,
@@ -147,7 +230,7 @@ pub fn apply_manifest_with_ledger(
         result: exec.result,
         error,
         diagnostic_artifact: exec.diagnostic_artifact,
-    })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -611,7 +694,7 @@ fn execute_durable(
         {
             std::fs::create_dir_all(parent)?;
         }
-        let store = SqliteStore::open(path, "manifest-apply")?;
+        let store = SqliteStore::open(path, MANIFEST_STORE_DOMAIN)?;
         execute_durable_with_store(compiled, run_id, input, store, ledger)
     } else {
         Err(ManifestError::Validation(format!(
@@ -620,7 +703,6 @@ fn execute_durable(
     }
 }
 
-#[allow(clippy::too_many_lines)]
 fn execute_durable_with_store<S: DurableStore>(
     compiled: &CompiledManifest,
     run_id: &str,
@@ -628,10 +710,35 @@ fn execute_durable_with_store<S: DurableStore>(
     store: S,
     ledger: &DispatchLedger,
 ) -> ManifestResult<ExecSummary> {
-    let router = build_builtin_router(compiled, ledger)?;
-    let admission = ExecutionBindingAdmission::admit(router, compiled.binding.clone())?;
     let mut clock = DeterministicClock::new();
     let clock_ref = clock.issue_for_run(run_id, 1)?;
+    execute_durable_with_store_and_clock(
+        compiled,
+        run_id,
+        input,
+        store,
+        clock,
+        clock_ref,
+        "driver:telic-manifest",
+        60,
+        ledger,
+    )
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn execute_durable_with_store_and_clock<S: DurableStore, C: ExecutionClockAuthority + 'static>(
+    compiled: &CompiledManifest,
+    run_id: &str,
+    input: &Value,
+    store: S,
+    clock: C,
+    clock_ref: ClockObservationRef,
+    owner: &str,
+    lease_ttl: u64,
+    ledger: &DispatchLedger,
+) -> ManifestResult<ExecSummary> {
+    let router = build_builtin_router(compiled, ledger)?;
+    let admission = ExecutionBindingAdmission::admit(router, compiled.binding.clone())?;
     let mut control = DurableRuntimeControl::open(store, admission, clock)?;
 
     let command = DurableCommand::StartRun {
@@ -640,9 +747,9 @@ fn execute_durable_with_store<S: DurableStore>(
         candidate: compiled.sealed_plan.candidate.clone(),
         input: input.clone(),
         execution: ExecutionClaimRequest {
-            owner: "driver:telic-manifest".to_owned(),
+            owner: owner.to_owned(),
             clock: clock_ref,
-            ttl: 60,
+            ttl: lease_ttl,
         },
     };
 
@@ -867,8 +974,6 @@ struct DeterministicClock {
     heads: BTreeMap<String, String>,
 }
 
-const MANIFEST_CLOCK_DOMAIN: &str = "telic.manifest.deterministic-clock/1";
-
 impl DeterministicClock {
     fn new() -> Self {
         let source_generation = format!(
@@ -876,7 +981,7 @@ impl DeterministicClock {
             telic_core::sha256_bytes(MANIFEST_CLOCK_DOMAIN.as_bytes())
         );
         Self {
-            source_id: "clock:telic-manifest".to_owned(),
+            source_id: MANIFEST_CLOCK_SOURCE_ID.to_owned(),
             source_generation,
             observations: BTreeMap::new(),
             heads: BTreeMap::new(),

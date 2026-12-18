@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod backlog;
 mod compiler;
 mod error;
 mod model;
@@ -20,6 +21,10 @@ mod workspace;
 mod worktree_agent;
 mod yaml;
 
+pub use backlog::{
+    BacklogSpec, BacklogTask, backlog_task_run_id, load_backlog_file, topological_order,
+    validate_backlog_spec,
+};
 pub use compiler::{
     compile_manifest, compile_manifest_value, lint_manifest_criteria, lint_manifest_file,
 };
@@ -32,7 +37,10 @@ pub use model::{
     PACKAGE_VERSION, PackageExports, PackageManifest, SubprocessProviderSpec,
 };
 pub use providers::{CodingAgentPlugin, DispatchLedger, SelfHostingPlugin, build_builtin_router};
-pub use runner::{apply_manifest, apply_manifest_with_ledger};
+pub use runner::{
+    MANIFEST_CLOCK_DOMAIN, MANIFEST_CLOCK_SOURCE_ID, MANIFEST_STORE_DOMAIN, apply_manifest,
+    apply_manifest_with_ledger, apply_manifest_with_store_and_clock,
+};
 pub use subprocess::SubprocessPluginHost;
 pub use sugar::desugar_manifest_value;
 pub use workspace::{
