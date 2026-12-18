@@ -10,6 +10,7 @@ use telic_runtime::{
     PluginRequest, PluginResponse, RuntimeError, RuntimeResult, decode_plugin_request,
 };
 
+use crate::command_calibration::{CommandCalibrationConfig, run_command_calibration};
 use crate::command_gate::{extract_candidate_payload, run_command_gate};
 use crate::drivers::builtin_driver;
 use crate::engine::{check_calibration_mutants, run_oracle_verification};
@@ -25,6 +26,7 @@ pub struct OraclePlugin {
     implementation_id: String,
     revision: String,
     custom_drivers: BTreeMap<String, Box<dyn OracleDriver>>,
+    command_calibration: Option<CommandCalibrationConfig>,
 }
 
 impl Default for OraclePlugin {
@@ -54,7 +56,28 @@ impl OraclePlugin {
             implementation_id: implementation_id.into(),
             revision: revision.into(),
             custom_drivers: BTreeMap::new(),
+            command_calibration: None,
         }
+    }
+
+    /// Construct an Oracle plugin configured for command-gate verification and 4-state
+    /// command-level mutation calibration (`telic plugin-serve command-oracle`).
+    pub fn with_command_calibration(
+        implementation_id: impl Into<String>,
+        revision: impl Into<String>,
+        config: CommandCalibrationConfig,
+    ) -> Self {
+        Self {
+            implementation_id: implementation_id.into(),
+            revision: revision.into(),
+            custom_drivers: BTreeMap::new(),
+            command_calibration: Some(config),
+        }
+    }
+
+    /// Attach or replace command-level calibration configuration on this plugin instance.
+    pub fn set_command_calibration(&mut self, config: CommandCalibrationConfig) {
+        self.command_calibration = Some(config);
     }
 
     /// Register an additional custom `OracleDriver` on this plugin instance.
@@ -113,6 +136,43 @@ impl OraclePlugin {
 
         serde_json::to_value(report).map_err(|err| RuntimeError::plugin_defect(err.to_string()))
     }
+
+    fn apply_command_gate_defaults(&self, mut input: Value) -> Value {
+        let Some(cfg) = &self.command_calibration else {
+            return input;
+        };
+        if let Some(obj) = input.as_object_mut() {
+            if !obj.contains_key("command") && !cfg.gate_command.is_empty() {
+                obj.insert("command".to_owned(), json!(cfg.gate_command));
+            }
+            if !obj.contains_key("cwd")
+                && extract_candidate_payload(&Value::Object(obj.clone()))
+                    .and_then(|c| c.get("worktree_path").or_else(|| c.get("cwd")))
+                    .is_none()
+                && let Some(ref root) = cfg.repo_root
+            {
+                obj.insert("cwd".to_owned(), json!(root.display().to_string()));
+            }
+        }
+        input
+    }
+
+    fn should_use_command_calibration(&self, input: &Value) -> bool {
+        if self
+            .command_calibration
+            .as_ref()
+            .is_some_and(CommandCalibrationConfig::is_configured)
+        {
+            return true;
+        }
+        if input.get("mutants_file").is_some() || input.get("mutants").is_some() {
+            return true;
+        }
+        matches!(
+            input.get("driver").and_then(Value::as_str),
+            Some("oracle.command_gate" | "command_oracle" | "command-oracle")
+        )
+    }
 }
 
 impl PluginHost for OraclePlugin {
@@ -146,8 +206,17 @@ impl PluginHost for OraclePlugin {
             }
             PluginRequest::Call { component, input } => {
                 if component == "oracle.verify_command" {
-                    let verdict = run_command_gate(&input);
+                    let effective_input = self.apply_command_gate_defaults(input);
+                    let verdict = run_command_gate(&effective_input);
                     let output = serde_json::to_value(verdict)
+                        .map_err(|err| RuntimeError::plugin_defect(err.to_string()))?;
+                    return Ok(PluginResponse::CallResult { value: output });
+                }
+
+                if component == "oracle.calibrate" && self.should_use_command_calibration(&input) {
+                    let cfg = self.command_calibration.clone().unwrap_or_default();
+                    let report = run_command_calibration(&cfg, &input)?;
+                    let output = serde_json::to_value(report)
                         .map_err(|err| RuntimeError::plugin_defect(err.to_string()))?;
                     return Ok(PluginResponse::CallResult { value: output });
                 }

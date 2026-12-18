@@ -81,7 +81,7 @@ ENGINE & PROTOCOL (ADVANCED)
   telic verify --plan <plan.json>         Verify a SealedPlan's structure and digest
   telic run --plan <p> --input <i> --plugin-target <t> --run-id <id>
   telic manifest compile <telic.yaml>     Compile a manifest into a sealed Plan and binding
-  telic plugin-serve <oracle|worktree-agent>
+  telic plugin-serve <oracle|command-oracle|worktree-agent|cli-agent> [options]
   telic resource seal --input <candidate.json>
   telic wait-activation verify --input <activation.json>
   telic durable-command verify --input <command.json>

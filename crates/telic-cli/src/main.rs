@@ -194,13 +194,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let kind = args
-        .first()
-        .map(String::as_str)
-        .ok_or("usage: telic plugin-serve <oracle|worktree-agent> [--implementation-id <id>] [--revision <rev>]")?;
+    let kind = args.first().map(String::as_str).ok_or(
+        "usage: telic plugin-serve <oracle|command-oracle|worktree-agent|cli-agent> [options]",
+    )?;
     let mut implementation_id: Option<String> = None;
     let mut revision: Option<String> = None;
+
+    // worktree-agent / cli-agent options
+    let mut exec_argv: Vec<String> = Vec::new();
+    let mut exec_json: Option<Vec<String>> = None;
+    let mut prompt_mode: Option<telic_manifest::PromptMode> = None;
+    let mut prompt_placeholder: Option<String> = None;
+    let mut timeout_ms: Option<u64> = None;
+
+    // oracle / command-oracle options
+    let mut gate_argv: Vec<String> = Vec::new();
+    let mut gate_json: Option<Vec<String>> = None;
+    let mut mutants_file: Option<PathBuf> = None;
+    let mut repo_root: Option<PathBuf> = None;
+    let mut timeout_multiplier: Option<f64> = None;
+    let mut min_timeout_ms: Option<u64> = None;
+
     let mut idx = 1_usize;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -216,6 +232,97 @@ fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 let value = args.get(idx).ok_or("--revision requires a value")?;
                 revision = Some(value.clone());
             }
+            "--exec-argv" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--exec-argv requires an argument")?;
+                exec_argv.push(value.clone());
+            }
+            "--exec-json" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--exec-json requires a JSON string array")?;
+                exec_json = Some(parse_strict_string_array_json(value, "--exec-json")?);
+            }
+            "--prompt-mode" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--prompt-mode requires stdin, file, or arg")?;
+                prompt_mode = Some(telic_manifest::PromptMode::parse(value)?);
+            }
+            "--prompt-placeholder" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--prompt-placeholder requires a token")?;
+                prompt_placeholder = Some(value.clone());
+            }
+            "--timeout-ms" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--timeout-ms requires a positive integer")?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --timeout-ms value {value:?}"))?;
+                if parsed == 0 {
+                    return Err("--timeout-ms must be >= 1".into());
+                }
+                timeout_ms = Some(parsed);
+            }
+            "--gate-argv" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--gate-argv requires an argument")?;
+                gate_argv.push(value.clone());
+            }
+            "--gate-json" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--gate-json requires a JSON string array")?;
+                gate_json = Some(parse_strict_string_array_json(value, "--gate-json")?);
+            }
+            "--mutants-file" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--mutants-file requires a YAML/JSON file path")?;
+                mutants_file = Some(PathBuf::from(value));
+            }
+            "--repo-root" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--repo-root requires a directory path")?;
+                repo_root = Some(PathBuf::from(value));
+            }
+            "--timeout-multiplier" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--timeout-multiplier requires a positive number")?;
+                let parsed: f64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --timeout-multiplier value {value:?}"))?;
+                if !parsed.is_finite() || parsed <= 0.0 {
+                    return Err("--timeout-multiplier must be finite and > 0.0".into());
+                }
+                timeout_multiplier = Some(parsed);
+            }
+            "--min-timeout-ms" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--min-timeout-ms requires a positive integer")?;
+                let parsed: u64 = value
+                    .parse()
+                    .map_err(|_| format!("invalid --min-timeout-ms value {value:?}"))?;
+                if parsed == 0 {
+                    return Err("--min-timeout-ms must be >= 1".into());
+                }
+                min_timeout_ms = Some(parsed);
+            }
             other => {
                 return Err(format!("unknown option {other:?} for plugin-serve").into());
             }
@@ -224,28 +331,110 @@ fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     match kind {
-        "oracle" => {
+        "oracle" | "command-oracle" => {
+            if !exec_argv.is_empty()
+                || exec_json.is_some()
+                || prompt_mode.is_some()
+                || prompt_placeholder.is_some()
+                || timeout_ms.is_some()
+            {
+                return Err(format!(
+                    "worktree/cli-agent options (--exec-argv/--exec-json/--prompt-mode/--prompt-placeholder/--timeout-ms) are not valid for `plugin-serve {kind}`"
+                )
+                .into());
+            }
+            if !gate_argv.is_empty() && gate_json.is_some() {
+                return Err("cannot specify both --gate-argv and --gate-json".into());
+            }
             let impl_id = implementation_id
                 .unwrap_or_else(|| telic_oracle::ORACLE_IMPLEMENTATION_ID.to_owned());
             let rev =
                 revision.unwrap_or_else(|| telic_oracle::ORACLE_IMPLEMENTATION_REVISION.to_owned());
-            let mut plugin = telic_oracle::OraclePlugin::with_identity_and_revision(impl_id, rev);
+            let gate_command = gate_json.unwrap_or(gate_argv);
+            let cal_cfg = telic_oracle::CommandCalibrationConfig {
+                gate_command,
+                repo_root,
+                mutants_file,
+                timeout_multiplier,
+                min_timeout_ms,
+            };
+            let mut plugin = if cal_cfg.is_configured() || kind == "command-oracle" {
+                telic_oracle::OraclePlugin::with_command_calibration(impl_id, rev, cal_cfg)
+            } else {
+                telic_oracle::OraclePlugin::with_identity_and_revision(impl_id, rev)
+            };
             telic_oracle::serve_plugin_host_stdio(&mut plugin)
         }
-        "worktree-agent" => {
+        "worktree-agent" | "cli-agent" => {
+            if !gate_argv.is_empty()
+                || gate_json.is_some()
+                || mutants_file.is_some()
+                || repo_root.is_some()
+                || timeout_multiplier.is_some()
+                || min_timeout_ms.is_some()
+            {
+                return Err(format!(
+                    "oracle calibration options (--gate-argv/--gate-json/--mutants-file/--repo-root/--timeout-multiplier/--min-timeout-ms) are not valid for `plugin-serve {kind}`"
+                )
+                .into());
+            }
+            if !exec_argv.is_empty() && exec_json.is_some() {
+                return Err("cannot specify both --exec-argv and --exec-json".into());
+            }
             let impl_id = implementation_id
                 .unwrap_or_else(|| telic_manifest::WORKTREE_AGENT_IMPLEMENTATION_ID.to_owned());
             let rev =
                 revision.unwrap_or_else(|| telic_manifest::WORKTREE_AGENT_REVISION.to_owned());
+            let combined_argv = exec_json.unwrap_or(exec_argv);
+            let exec_config = if combined_argv.is_empty() {
+                if prompt_mode.is_some() || prompt_placeholder.is_some() || timeout_ms.is_some() {
+                    return Err(
+                        "--prompt-mode, --prompt-placeholder, and --timeout-ms require --exec-argv or --exec-json"
+                            .into(),
+                    );
+                }
+                None
+            } else {
+                Some(telic_manifest::WorktreeExecConfig {
+                    exec_argv: combined_argv,
+                    prompt_mode: prompt_mode.unwrap_or_default(),
+                    prompt_placeholder,
+                    timeout_ms: timeout_ms
+                        .unwrap_or(telic_manifest::DEFAULT_WORKTREE_EXEC_TIMEOUT_MS),
+                })
+            };
             let mut plugin =
-                telic_manifest::WorktreeCodingAgentPlugin::with_identity_and_revision(impl_id, rev);
+                telic_manifest::WorktreeCodingAgentPlugin::with_config(impl_id, rev, exec_config)?;
             telic_oracle::serve_plugin_host_stdio(&mut plugin)
         }
         other => Err(format!(
-            "unknown plugin-serve kind {other:?}; expected `oracle` or `worktree-agent`"
+            "unknown plugin-serve kind {other:?}; expected `oracle`, `command-oracle`, `worktree-agent`, or `cli-agent`"
         )
         .into()),
     }
+}
+
+fn parse_strict_string_array_json(
+    raw: &str,
+    flag_name: &str,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let val = decode_strict_json_value(raw.as_bytes())
+        .map_err(|err| format!("invalid JSON for {flag_name}: {err}"))?;
+    let arr = val
+        .as_array()
+        .ok_or_else(|| format!("{flag_name} must be a JSON array of non-empty strings"))?;
+    if arr.is_empty() {
+        return Err(format!("{flag_name} array must be non-empty").into());
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{flag_name} entries must all be non-empty strings"))?;
+        out.push(s.to_owned());
+    }
+    Ok(out)
 }
 
 struct ManifestCompileArgs {

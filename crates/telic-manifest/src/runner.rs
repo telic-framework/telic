@@ -155,6 +155,13 @@ pub fn apply_manifest_with_ledger(
 struct ExternalCalibrationReport {
     killed: Vec<String>,
     survived: Vec<String>,
+    #[serde(default)]
+    timed_out: Vec<String>,
+    #[serde(default)]
+    unviable: Vec<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    baseline_ms: Option<u64>,
 }
 
 struct EffectiveCalibrationSuite {
@@ -222,14 +229,24 @@ fn evaluate_suite_failure(
     min_kill_rate: Option<f64>,
     killed: &[String],
     survived: &[String],
+    timed_out: &[String],
+    unviable: &[String],
 ) -> Option<String> {
+    if !unviable.is_empty() {
+        return Some(format!(
+            "{} unviable mutant(s) for {driver_label}: {}",
+            unviable.len(),
+            unviable.join(", ")
+        ));
+    }
     if let Some(min_rate) = min_kill_rate {
-        let total = killed.len() + survived.len();
+        let caught = killed.len() + timed_out.len();
+        let total = caught + survived.len();
         #[allow(clippy::cast_precision_loss)]
         let actual_rate = if total == 0 {
             1.0
         } else {
-            (killed.len() as f64) / (total as f64)
+            (caught as f64) / (total as f64)
         };
         if actual_rate < min_rate {
             return Some(format!(
@@ -305,6 +322,8 @@ fn run_calibration_gate(compiled: &CompiledManifest) -> ManifestResult<Calibrati
             suite.min_kill_rate,
             &report.killed,
             &report.survived,
+            &[],
+            &[],
         ) {
             failure_reasons.push(reason);
         }
@@ -432,11 +451,15 @@ fn run_external_calibration_gate(
             suite.min_kill_rate,
             &report.killed,
             &report.survived,
+            &report.timed_out,
+            &report.unviable,
         ) {
             failure_reasons.push(reason);
         }
         all_killed.extend(report.killed);
+        all_killed.extend(report.timed_out);
         all_survived.extend(report.survived);
+        all_survived.extend(report.unviable);
     }
 
     let passed = failure_reasons.is_empty();
@@ -459,30 +482,29 @@ fn validate_calibration_accounting(
     expected: &BTreeSet<&str>,
     report: &ExternalCalibrationReport,
 ) -> ManifestResult<()> {
-    let mut killed = BTreeSet::new();
-    for mutant in &report.killed {
-        if !killed.insert(mutant.as_str()) {
-            return Err(ManifestError::Validation(format!(
-                "external oracle.calibrate provider {provider_id:?} reported duplicate killed mutant {mutant:?}"
-            )));
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for (bucket_name, entries) in [
+        ("killed", &report.killed),
+        ("survived", &report.survived),
+        ("timed_out", &report.timed_out),
+        ("unviable", &report.unviable),
+    ] {
+        let mut bucket_seen = BTreeSet::new();
+        for mutant in entries {
+            if !bucket_seen.insert(mutant.as_str()) {
+                return Err(ManifestError::Validation(format!(
+                    "external oracle.calibrate provider {provider_id:?} reported duplicate {bucket_name} mutant {mutant:?}"
+                )));
+            }
+            if let Some(prev_bucket) = seen.insert(mutant.as_str(), bucket_name) {
+                return Err(ManifestError::Validation(format!(
+                    "external oracle.calibrate provider {provider_id:?} reported mutant {mutant:?} in both {prev_bucket} and {bucket_name}"
+                )));
+            }
         }
     }
 
-    let mut survived = BTreeSet::new();
-    for mutant in &report.survived {
-        if !survived.insert(mutant.as_str()) {
-            return Err(ManifestError::Validation(format!(
-                "external oracle.calibrate provider {provider_id:?} reported duplicate survived mutant {mutant:?}"
-            )));
-        }
-        if killed.contains(mutant.as_str()) {
-            return Err(ManifestError::Validation(format!(
-                "external oracle.calibrate provider {provider_id:?} reported mutant {mutant:?} in both killed and survived"
-            )));
-        }
-    }
-
-    let reported: BTreeSet<&str> = killed.union(&survived).copied().collect();
+    let reported: BTreeSet<&str> = seen.keys().copied().collect();
     if &reported != expected {
         let missing: Vec<&str> = expected.difference(&reported).copied().collect();
         let unexpected: Vec<&str> = reported.difference(expected).copied().collect();

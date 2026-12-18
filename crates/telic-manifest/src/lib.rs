@@ -41,7 +41,8 @@ pub use workspace::{
     discover_workspace, load_workspace_file, normalize_store_spec, resolve_workspace,
 };
 pub use worktree_agent::{
-    WORKTREE_AGENT_IMPLEMENTATION_ID, WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin,
+    DEFAULT_WORKTREE_EXEC_TIMEOUT_MS, PromptMode, WORKTREE_AGENT_IMPLEMENTATION_ID,
+    WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin, WorktreeExecConfig,
 };
 pub use yaml::{parse_document_file, parse_strict_yaml};
 
