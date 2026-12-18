@@ -16,10 +16,13 @@ mod providers;
 mod runner;
 mod subprocess;
 mod sugar;
+mod workspace;
 mod worktree_agent;
 mod yaml;
 
-pub use compiler::{compile_manifest, compile_manifest_value};
+pub use compiler::{
+    compile_manifest, compile_manifest_value, lint_manifest_criteria, lint_manifest_file,
+};
 pub use error::{ManifestError, ManifestResult};
 pub use model::{
     APPLY_REPORT_VERSION, ApplyOptions, ApplyReport, COMPILED_MANIFEST_VERSION,
@@ -32,6 +35,11 @@ pub use providers::{CodingAgentPlugin, DispatchLedger, SelfHostingPlugin, build_
 pub use runner::{apply_manifest, apply_manifest_with_ledger};
 pub use subprocess::SubprocessPluginHost;
 pub use sugar::desugar_manifest_value;
+pub use workspace::{
+    DiscoveredWorkspace, LOCAL_OVERRIDE_CANDIDATES, LocalWorkspaceConfig, ResolvedWorkspace,
+    WORKSPACE_CANDIDATES, WorkspaceConfig, WorkspaceEnv, WorkspaceOverrides, WorkspaceWorkflow,
+    discover_workspace, load_workspace_file, normalize_store_spec, resolve_workspace,
+};
 pub use worktree_agent::{
     WORKTREE_AGENT_IMPLEMENTATION_ID, WORKTREE_AGENT_REVISION, WorktreeCodingAgentPlugin,
 };

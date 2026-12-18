@@ -44,7 +44,7 @@ flow:
                     fields:
                       check_id: { kind: literal, value: "repo.verify_sh" }
                       command: { kind: literal, value: ["sh", "./verify.sh"] }
-                      candidate: { kind: input }
+                      scope_envelope: { kind: input }
                   bind: verdict
               result: { kind: binding, name: verdict }
             bind: applied_patch

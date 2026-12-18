@@ -584,6 +584,11 @@ fn execute_durable(
         let store = MemoryStore::new();
         execute_durable_with_store(compiled, run_id, input, store, ledger)
     } else if let Some(path) = store_spec.strip_prefix("sqlite:") {
+        if let Some(parent) = std::path::Path::new(path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
         let store = SqliteStore::open(path, "manifest-apply")?;
         execute_durable_with_store(compiled, run_id, input, store, ledger)
     } else {

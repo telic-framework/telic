@@ -248,11 +248,14 @@ fn run_plugin_serve(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+struct ManifestCompileArgs {
+    overrides: telic_manifest::WorkspaceOverrides,
+}
+
 fn parse_manifest_compile_args(
     args: &[String],
-) -> Result<(PathBuf, Vec<PathBuf>), Box<dyn std::error::Error>> {
-    let mut path: Option<PathBuf> = None;
-    let mut package_dirs: Vec<PathBuf> = Vec::new();
+) -> Result<ManifestCompileArgs, Box<dyn std::error::Error>> {
+    let mut overrides = telic_manifest::WorkspaceOverrides::default();
     let mut idx = 0_usize;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -261,26 +264,56 @@ fn parse_manifest_compile_args(
                 let value = args
                     .get(idx)
                     .ok_or("--package-dir requires a directory path")?;
-                package_dirs.push(PathBuf::from(value));
+                overrides.package_dirs.push(PathBuf::from(value));
+            }
+            "--workflow" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--workflow requires a workflow name")?;
+                overrides.workflow = Some(value.clone());
+            }
+            "--workspace" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--workspace requires a workspace config path")?;
+                overrides.workspace = Some(PathBuf::from(value));
+            }
+            "-C" | "--chdir" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("-C/--chdir requires a directory path")?;
+                overrides.chdir = Some(PathBuf::from(value));
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown option {flag:?} for manifest compile").into());
             }
             positional => {
-                if path.replace(PathBuf::from(positional)).is_some() {
+                if overrides
+                    .manifest
+                    .replace(PathBuf::from(positional))
+                    .is_some()
+                {
                     return Err("manifest compile accepts exactly one manifest path".into());
                 }
             }
         }
         idx += 1;
     }
-    let path = path.ok_or("manifest compile requires a <path> argument")?;
-    Ok((path, package_dirs))
+    Ok(ManifestCompileArgs { overrides })
 }
 
 fn run_manifest_compile(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let (path, package_dirs) = parse_manifest_compile_args(args)?;
-    let compiled = telic_manifest::compile_manifest(&path, &package_dirs)?;
+    let parsed = parse_manifest_compile_args(args)?;
+    let env = telic_manifest::WorkspaceEnv::from_process();
+    let resolved = telic_manifest::resolve_workspace(&parsed.overrides, &env)?;
+    let path = resolved.manifest.ok_or(
+        "manifest compile requires a <path> argument (or a workspace configuration defining manifest/default_workflow)",
+    )?;
+    for warning in telic_manifest::lint_manifest_file(&path)? {
+        eprintln!("{warning}");
+    }
+    let compiled = telic_manifest::compile_manifest(&path, &resolved.package_dirs)?;
     let summary = serde_json::json!({
         "plan_id": compiled.plan_id,
         "sealed_plan": compiled.sealed_plan,
@@ -293,18 +326,16 @@ fn run_manifest_compile(args: &[String]) -> Result<(), Box<dyn std::error::Error
 }
 
 struct ManifestApplyArgs {
-    path: PathBuf,
-    package_dirs: Vec<PathBuf>,
-    options: telic_manifest::ApplyOptions,
+    overrides: telic_manifest::WorkspaceOverrides,
+    raw_input: Option<String>,
+    run_id: Option<String>,
 }
 
 fn parse_manifest_apply_args(
     args: &[String],
 ) -> Result<ManifestApplyArgs, Box<dyn std::error::Error>> {
-    let mut path: Option<PathBuf> = None;
-    let mut package_dirs: Vec<PathBuf> = Vec::new();
-    let mut input = Value::Object(serde_json::Map::new());
-    let mut store_override: Option<String> = None;
+    let mut overrides = telic_manifest::WorkspaceOverrides::default();
+    let mut raw_input: Option<String> = None;
     let mut run_id: Option<String> = None;
 
     let mut idx = 0_usize;
@@ -315,26 +346,40 @@ fn parse_manifest_apply_args(
                 let value = args
                     .get(idx)
                     .ok_or("--package-dir requires a directory path")?;
-                package_dirs.push(PathBuf::from(value));
+                overrides.package_dirs.push(PathBuf::from(value));
+            }
+            "--workflow" => {
+                idx += 1;
+                let value = args.get(idx).ok_or("--workflow requires a workflow name")?;
+                overrides.workflow = Some(value.clone());
+            }
+            "--workspace" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("--workspace requires a workspace config path")?;
+                overrides.workspace = Some(PathBuf::from(value));
+            }
+            "-C" | "--chdir" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or("-C/--chdir requires a directory path")?;
+                overrides.chdir = Some(PathBuf::from(value));
             }
             "--input" => {
                 idx += 1;
                 let value = args
                     .get(idx)
                     .ok_or("--input requires a JSON value or file path")?;
-                input = if Path::new(value).is_file() {
-                    let bytes = fs::read(value)?;
-                    decode_strict_json_value(&bytes)?
-                } else {
-                    decode_strict_json_value(value.as_bytes())?
-                };
+                raw_input = Some(value.clone());
             }
             "--store" => {
                 idx += 1;
                 let value = args
                     .get(idx)
                     .ok_or("--store requires memory or sqlite:<path>")?;
-                store_override = Some(value.clone());
+                overrides.store = Some(value.clone());
             }
             "--run-id" => {
                 idx += 1;
@@ -345,7 +390,11 @@ fn parse_manifest_apply_args(
                 return Err(format!("unknown option {flag:?} for apply").into());
             }
             positional => {
-                if path.replace(PathBuf::from(positional)).is_some() {
+                if overrides
+                    .manifest
+                    .replace(PathBuf::from(positional))
+                    .is_some()
+                {
                     return Err("apply accepts exactly one manifest path".into());
                 }
             }
@@ -353,22 +402,45 @@ fn parse_manifest_apply_args(
         idx += 1;
     }
 
-    let path = path.ok_or("apply requires a <path> argument")?;
     Ok(ManifestApplyArgs {
-        path,
-        package_dirs,
-        options: telic_manifest::ApplyOptions {
-            input,
-            store_override,
-            run_id,
-        },
+        overrides,
+        raw_input,
+        run_id,
     })
 }
 
 fn run_manifest_apply(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let parsed = parse_manifest_apply_args(args)?;
-    let compiled = telic_manifest::compile_manifest(&parsed.path, &parsed.package_dirs)?;
-    let report = telic_manifest::apply_manifest(&compiled, &parsed.options)?;
+    let env = telic_manifest::WorkspaceEnv::from_process();
+    let resolved = telic_manifest::resolve_workspace(&parsed.overrides, &env)?;
+    let path = resolved.manifest.ok_or(
+        "apply requires a <path> argument (or a workspace configuration defining manifest/default_workflow)",
+    )?;
+    let input = match parsed.raw_input.as_deref() {
+        None => Value::Object(serde_json::Map::new()),
+        Some(raw) => {
+            let direct = Path::new(raw);
+            let chdir_candidate = resolved.start_dir.join(raw);
+            if direct.is_file() {
+                decode_strict_json_value(&fs::read(direct)?)?
+            } else if chdir_candidate.is_file() {
+                decode_strict_json_value(&fs::read(chdir_candidate)?)?
+            } else {
+                decode_strict_json_value(raw.as_bytes())?
+            }
+        }
+    };
+    for warning in telic_manifest::lint_manifest_file(&path)? {
+        eprintln!("{warning}");
+    }
+    let mut compiled = telic_manifest::compile_manifest(&path, &resolved.package_dirs)?;
+    compiled.apply_workspace_env(&resolved.env);
+    let options = telic_manifest::ApplyOptions {
+        input,
+        store_override: resolved.store,
+        run_id: parsed.run_id,
+    };
+    let report = telic_manifest::apply_manifest(&compiled, &options)?;
     let canonical = telic_core::canonical_bytes(&report)?;
     println!("{}", String::from_utf8(canonical)?);
     if !report.is_success() {

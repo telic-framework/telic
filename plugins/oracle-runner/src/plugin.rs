@@ -10,7 +10,7 @@ use telic_runtime::{
     PluginRequest, PluginResponse, RuntimeError, RuntimeResult, decode_plugin_request,
 };
 
-use crate::command_gate::run_command_gate;
+use crate::command_gate::{extract_candidate_payload, run_command_gate};
 use crate::drivers::builtin_driver;
 use crate::engine::{check_calibration_mutants, run_oracle_verification};
 use crate::model::{OracleConfig, OracleDriver};
@@ -173,7 +173,9 @@ impl PluginHost for OraclePlugin {
                 let output = if is_calibrate {
                     self.run_calibration(driver_id, &config)?
                 } else {
-                    let candidate = input.get("candidate").cloned().unwrap_or_else(|| json!({}));
+                    let candidate = extract_candidate_payload(&input)
+                        .cloned()
+                        .unwrap_or_else(|| json!({}));
                     self.run_with_driver(driver_id, &candidate, &config)?
                 };
                 Ok(PluginResponse::CallResult { value: output })

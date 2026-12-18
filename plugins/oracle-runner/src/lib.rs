@@ -18,7 +18,7 @@ mod plugin;
 
 pub use command_gate::{
     CommandGateSpec, DEFAULT_COMMAND_GATE_CHECK_ID, DEFAULT_COMMAND_GATE_TIMEOUT_MS,
-    MAX_COMMAND_OUTPUT_BYTES, run_command_gate,
+    MAX_COMMAND_OUTPUT_BYTES, extract_candidate_payload, run_command_gate,
 };
 
 pub use drivers::{KernelRefinementDriver, PatchSafetyDriver, StateMachineDriver, builtin_driver};

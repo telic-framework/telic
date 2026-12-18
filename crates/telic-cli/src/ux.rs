@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -69,10 +69,10 @@ GETTING STARTED
   telic init [dir] [--template yaml|typescript|python|go|rust] [--force]
       Scaffold a minimal, immediately runnable Telic starter project.
 
-  telic apply <telic.yaml> [--run-id <id>] [--input <json>]
-      Compile, calibrate, and execute a declarative manifest.
+  telic apply [telic.yaml] [--workflow <name>] [--workspace <path>] [-C <dir>] [--run-id <id>] [--input <json>]
+      Compile, calibrate, and execute a declarative manifest (auto-discovers workspace config when omitted).
 
-  telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--json]
+  telic inspect [--store <sqlite|dir>] [--path <path>] [--workspace <path>] [-C <dir>] [--run <run-id>] [--domain <domain>] [--json]
       Inspect persisted runs, occurrences, effects, and waits in a readable tree.
 
 ENGINE & PROTOCOL (ADVANCED)
@@ -1519,12 +1519,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Run `telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]`.
+/// Run `telic inspect [--store <sqlite|dir|sqlite:<path>|dir:<path>>] [--path <path>] [--workspace <path>] [-C|--chdir <dir>] [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]`.
+#[allow(clippy::too_many_lines)]
 pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut store_kind: Option<String> = None;
     let mut store_path: Option<PathBuf> = None;
     let mut run_id: Option<String> = None;
     let mut domain: Option<String> = None;
+    let mut workspace: Option<PathBuf> = None;
+    let mut chdir: Option<PathBuf> = None;
     let mut as_json = false;
     let mut dereference = true;
     let mut idx = 0_usize;
@@ -1533,7 +1536,7 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         match args[idx].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "usage: telic inspect --store <sqlite|dir> --path <path> [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]"
+                    "usage: telic inspect [--store <sqlite|dir|sqlite:<path>|dir:<path>>] [--path <path>] [--workspace <path>] [-C|--chdir <dir>] [--run <run-id>] [--domain <domain>] [--dereference|--no-dereference] [--json]"
                 );
                 return Ok(());
             }
@@ -1541,7 +1544,7 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 idx += 1;
                 store_kind = Some(
                     args.get(idx)
-                        .ok_or("--store requires sqlite or dir")?
+                        .ok_or("--store requires sqlite, dir, sqlite:<path>, or dir:<path>")?
                         .clone(),
                 );
             }
@@ -1549,6 +1552,20 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 idx += 1;
                 store_path = Some(PathBuf::from(
                     args.get(idx).ok_or("--path requires a store path")?,
+                ));
+            }
+            "--workspace" => {
+                idx += 1;
+                workspace = Some(PathBuf::from(
+                    args.get(idx)
+                        .ok_or("--workspace requires a workspace config path")?,
+                ));
+            }
+            "-C" | "--chdir" => {
+                idx += 1;
+                chdir = Some(PathBuf::from(
+                    args.get(idx)
+                        .ok_or("-C/--chdir requires a directory path")?,
                 ));
             }
             "--run" => {
@@ -1573,24 +1590,102 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         idx += 1;
     }
 
+    // Handle combined `--store sqlite:<path>` / `--store dir:<path>` syntax.
+    if let Some(raw_kind) = store_kind.clone() {
+        if let Some(rest) = raw_kind.strip_prefix("sqlite:") {
+            if store_path.is_some() {
+                return Err("cannot pass both `--store sqlite:<path>` and `--path <path>`".into());
+            }
+            store_kind = Some("sqlite".to_owned());
+            store_path = Some(PathBuf::from(rest));
+        } else if let Some(rest) = raw_kind
+            .strip_prefix("dir:")
+            .or_else(|| raw_kind.strip_prefix("directory:"))
+        {
+            if store_path.is_some() {
+                return Err("cannot pass both `--store dir:<path>` and `--path <path>`".into());
+            }
+            store_kind = Some("dir".to_owned());
+            store_path = Some(PathBuf::from(rest));
+        }
+    }
+
+    let need_workspace =
+        store_kind.is_none() || store_path.is_none() || workspace.is_some() || chdir.is_some();
+    let mut discovered_config_path: Option<PathBuf> = None;
+    let mut start_dir_for_rel: Option<PathBuf> = None;
+
+    if need_workspace {
+        let ws_overrides = telic_manifest::WorkspaceOverrides {
+            chdir,
+            workspace,
+            ..telic_manifest::WorkspaceOverrides::default()
+        };
+        let ws_env = telic_manifest::WorkspaceEnv::from_process();
+        let resolved = telic_manifest::resolve_workspace(&ws_overrides, &ws_env)?;
+        start_dir_for_rel = Some(resolved.start_dir);
+        discovered_config_path = resolved.config_path;
+
+        if (store_kind.is_none() || store_path.is_none())
+            && let Some(ws_store) = resolved.store
+        {
+            if ws_store == "memory" {
+                return Err(
+                    "cannot inspect an in-memory store; configure a persistent sqlite/dir store or pass --store sqlite --path <path>"
+                        .into(),
+                );
+            }
+            if let Some(rest) = ws_store.strip_prefix("sqlite:") {
+                if store_kind.is_none() {
+                    store_kind = Some("sqlite".to_owned());
+                }
+                if store_path.is_none() {
+                    store_path = Some(PathBuf::from(rest));
+                }
+            } else if let Some(rest) = ws_store
+                .strip_prefix("dir:")
+                .or_else(|| ws_store.strip_prefix("directory:"))
+            {
+                if store_kind.is_none() {
+                    store_kind = Some("dir".to_owned());
+                }
+                if store_path.is_none() {
+                    store_path = Some(PathBuf::from(rest));
+                }
+            }
+        }
+    }
+
     let kind = store_kind
         .as_deref()
-        .ok_or("inspect requires --store <sqlite|dir>")?;
-    let path = store_path
-        .as_deref()
-        .ok_or("inspect requires --path <store-path>")?;
-    if !Path::new(path).exists() {
+        .ok_or("inspect requires --store <sqlite|dir> (or a workspace configuration with a persistent store)")?;
+    let mut path = store_path
+        .ok_or("inspect requires --path <store-path> (or a workspace configuration with a persistent store)")?;
+    if !path.is_absolute()
+        && let Some(base) = &start_dir_for_rel
+    {
+        path = base.join(&path);
+    }
+    if !path.exists() {
         return Err(format!("store path does not exist: {}", path.display()).into());
+    }
+
+    if let Some(ws_cfg) = &discovered_config_path {
+        if as_json {
+            eprintln!("workspace: {}", ws_cfg.display());
+        } else {
+            println!("Workspace: {}", ws_cfg.display());
+        }
     }
 
     match kind {
         "sqlite" => {
             if let Some(explicit_domain) = domain.as_deref() {
-                let store = SqliteStore::open_read_only(path, explicit_domain)?;
+                let store = SqliteStore::open_read_only(&path, explicit_domain)?;
                 let mut control = DurableStoreControl::open(store)?;
                 inspect_control(&mut control, run_id.as_deref(), as_json, dereference)
             } else {
-                let default_store = SqliteStore::open_read_only(path, "default")?;
+                let default_store = SqliteStore::open_read_only(&path, "default")?;
                 let mut default_control = DurableStoreControl::open(default_store)?;
                 match inspect_control(
                     &mut default_control,
@@ -1600,7 +1695,7 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 ) {
                     Ok(()) => Ok(()),
                     Err(err) if err.to_string().contains("durable state is not initialized") => {
-                        let manifest_store = SqliteStore::open_read_only(path, "manifest-apply")?;
+                        let manifest_store = SqliteStore::open_read_only(&path, "manifest-apply")?;
                         let mut manifest_control = DurableStoreControl::open(manifest_store)?;
                         inspect_control(
                             &mut manifest_control,
@@ -1614,7 +1709,7 @@ pub fn run_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "dir" | "directory" => {
-            let store = DirectoryStore::open_read_only(path)?;
+            let store = DirectoryStore::open_read_only(&path)?;
             let mut control = DurableStoreControl::open(store)?;
             inspect_control(&mut control, run_id.as_deref(), as_json, dereference)
         }
